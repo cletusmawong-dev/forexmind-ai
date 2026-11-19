@@ -6,6 +6,11 @@ from app.db.store import LocalStore
 from app.execution import mt5 as X
 from app.strategies import OWNER_STRATEGY_IDS
 
+if not OWNER_STRATEGY_IDS:
+    pytest.skip("OWNER WIPE 3 (2026-11-11): the registry is empty - fan-out "
+                "needs a registered strategy to fan; re-enabled when the "
+                "owner's new strategies land", allow_module_level=True)
+
 SID = sorted(OWNER_STRATEGY_IDS)[0]
 SIG = {"id": "sig1", "userId": "u1", "signal_id": "SIG-P5-001",
        "strategy_id": SID, "market": "EURUSD", "direction": "SELL",

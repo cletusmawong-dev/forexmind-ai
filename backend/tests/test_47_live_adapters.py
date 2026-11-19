@@ -181,9 +181,6 @@ def test_strategy_docs_created_active_for_owner_three(fresh_store, monkeypatch):
     vc.ensure_strategy_docs()
     from app.strategies import OWNER_STRATEGY_IDS
     docs = {d["id"]: d for d in fresh_store.list("strategies", limit=1000)}
-    assert set(docs) == set(OWNER_STRATEGY_IDS)
-    for sid in ("strategy_gold_ny_pullback", "strategy_gold_ny_orb"):
-        assert docs[sid]["status"] == "PAUSED", sid
-    assert docs["strategy_mrms_scalper"]["entry_timeframe"] == "5M"
+    assert set(docs) == set(OWNER_STRATEGY_IDS) == set()   # WIPE 3
 
 

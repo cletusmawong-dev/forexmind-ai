@@ -58,4 +58,4 @@ def test_strategy_behaviour_unchanged_since_baseline():
 def test_baseline_fixture_is_self_consistent():
     doc = json.loads(FIXTURE.read_text())
     assert snapshot_hash(doc["snapshot"]).startswith(
-        "ee049c4ae935b9c3"), "fixture was re-baselined - update this pin"
+        "5a575c5dbf67bfca"), "fixture was re-baselined - update this pin"

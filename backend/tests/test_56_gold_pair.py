@@ -337,9 +337,10 @@ def test_locked_plan_holds_below_the_time_exit(monkeypatch):
 # ---------------------------------------------------------------------------
 def test_registry_and_paused_docs():
     from app.strategies import OWNER_STRATEGY_IDS, STRATEGY_CLASSES
-    assert {"strategy_gold_ny_pullback", "strategy_gold_ny_orb"} <= \
+    # WIPE 3: unregistered (modules stay on disk, never run)
+    assert not {"strategy_gold_ny_pullback", "strategy_gold_ny_orb"} & \
         set(STRATEGY_CLASSES)
-    assert len(OWNER_STRATEGY_IDS) == 6
+    assert OWNER_STRATEGY_IDS == frozenset()
     from app.learning.versions import START_PAUSED, lifecycle_of
     for sid in ("strategy_gold_ny_pullback", "strategy_gold_ny_orb"):
         assert sid in START_PAUSED            # boots PAUSED (guide section 2)

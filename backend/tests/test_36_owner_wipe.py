@@ -38,18 +38,10 @@ def test_boot_purges_all_strategy_docs(tmp_path, monkeypatch):
                      doc_id=f"{sid}-evt")
     monkeypatch.setattr(vc, "get_store", lambda: store)
     vc.ensure_strategy_docs()
-    # the registered three get docs; everything unregistered is purged
+    # WIPE 3: the registry is EMPTY - every doc is purged, none re-created
     docs = {d["id"]: d for d in store.list("strategies", limit=1000)}
     from app.strategies import OWNER_STRATEGY_IDS
-    assert set(docs) == set(OWNER_STRATEGY_IDS)
-    # the gold pair boots PAUSED (guide section 2); the FX three ACTIVE
-    for sid in ("strategy_gold_ny_pullback", "strategy_gold_ny_orb"):
-        assert docs[sid]["status"] == "PAUSED", sid
-    for sid in ("strategy_mrms_scalper", "strategy_pullback_trend",
-                "strategy_liquidity_sweep"):
-        assert docs[sid]["status"] == "ACTIVE", sid
-    # the 5M scalper scans on ITS timeframe via the doc override
-    assert docs["strategy_mrms_scalper"]["entry_timeframe"] == "5M"
+    assert set(docs) == set(OWNER_STRATEGY_IDS) == set()
     for sid in ("strategy_trendbreak_v2", "strategy_hybrid_crt_tbs",
                 "strategy_fade_crt_ext", "strategy_1_zero_lag"):
         assert not store.list("strategies", filters={"id": sid})
@@ -62,7 +54,7 @@ def test_boot_purges_all_strategy_docs(tmp_path, monkeypatch):
         assert not store.list("strategy_versions", filters={"strategy_id": sid})
         assert not store.list("version_events", filters={"strategy_id": sid})
     vc.ensure_strategy_docs()          # idempotent - same state, no crash
-    assert len(store.list("strategy_versions", limit=1000)) == 6
+    assert len(store.list("strategy_versions", limit=1000)) == 0
 
 
 def test_registered_doc_would_survive_purge(tmp_path, monkeypatch):

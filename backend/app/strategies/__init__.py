@@ -27,40 +27,34 @@ from .base import BaseStrategy, Candidate
 # PAUSED (see learning.versions.START_PAUSED) - activation is an explicit
 # owner step after tests, historical validation and forward demo testing.
 # OWNER WIPE 2 (2026-11-02), then the owner supplied strategies with
-# implementation notes (same day) - registered exactly as delivered:
-#   strategy_mrms_scalper     MRMS Scalper      5M  mean-reversion ~1.35R
-#   strategy_pullback_trend   Pullback Trend    15M H1 bias + pullback 1:2
-#   strategy_liquidity_sweep  Liquidity Sweep   15M sweep + rejection 1:2
 #   strategy_gold_ny_pullback Gold NY Pullback  15M XAUUSD-only 3R (LOCKED
-#                             management plan, boots PAUSED per the guide -
-#                             demo forward test before live)
-#   strategy_gold_ny_orb      Gold NY ORB       15M XAUUSD-only 2R (LOCKED
-#                             plan, boots PAUSED per the guide)
-# The FX three run the Universal ladder post-entry; the gold pair carries
-# its own locked plan block in the trade manager (guide section 4).
-from .strategy_mrms_scalper import MRMSScalper
-from .strategy_pullback_trend import PullbackInTrend
-from .strategy_liquidity_sweep import LiquiditySweep
-from .gold_ny_pullback import GoldNYPullbackStrategy
-from .gold_ny_orb import GoldNYORBStrategy
-from .gold_asia_range_bo import GoldAsiaRangeBOStrategy
+#                             management plan, boots PAUSED per the guide)
+#   strategy_gold_ny_orb      Gold NY ORB       15M XAUUSD-only 2R (LOCKED plan)
+#   strategy_gold_asia_range_bo GOLDASIA        15M XAUUSD-only Asian-range
+#                             breakout (LOCKED BE plan) - LIVE 2026-11-09
+#
+# OWNER WIPE 3 (2026-11-11): the owner removed ALL strategies again
+# ("delete all the strategies and everything - I will give you new ones
+# to put"). The registry is EMPTY: nothing is scanned, nothing trades,
+# the Strategies screen shows nothing, and ensure_strategy_docs() purges
+# every strategies/ + strategy_versions/ + version_events/ doc from the
+# database on boot. Signal/journal history is NOT touched (plain strings).
+# The six owner modules remain in the repo UNREGISTERED purely so their
+# historical records keep their meaning; they never run. The account-level
+# risk rules and locked-plan blocks keyed to those ids are inert (no
+# registered id can match). Re-adding = registering the class here again.
+from .strategy_mrms_scalper import MRMSScalper      # noqa: F401 (unregistered)
+from .strategy_pullback_trend import PullbackInTrend  # noqa: F401
+from .strategy_liquidity_sweep import LiquiditySweep  # noqa: F401
+from .gold_ny_pullback import GoldNYPullbackStrategy  # noqa: F401
+from .gold_ny_orb import GoldNYORBStrategy            # noqa: F401
+from .gold_asia_range_bo import GoldAsiaRangeBOStrategy  # noqa: F401
 
 # canonical registry ids - the tests assert against THIS (single source of
 # truth, so adding a strategy never means re-pinning eight files)
-OWNER_STRATEGY_IDS = frozenset({
-    MRMSScalper.id, PullbackInTrend.id, LiquiditySweep.id,
-    GoldNYPullbackStrategy.id, GoldNYORBStrategy.id,
-    GoldAsiaRangeBOStrategy.id,
-})
+OWNER_STRATEGY_IDS = frozenset()
 
-STRATEGY_CLASSES: Dict[str, Type[BaseStrategy]] = {
-    MRMSScalper.id: MRMSScalper,
-    PullbackInTrend.id: PullbackInTrend,
-    LiquiditySweep.id: LiquiditySweep,
-    GoldNYPullbackStrategy.id: GoldNYPullbackStrategy,
-    GoldNYORBStrategy.id: GoldNYORBStrategy,
-    GoldAsiaRangeBOStrategy.id: GoldAsiaRangeBOStrategy,
-}
+STRATEGY_CLASSES: Dict[str, Type[BaseStrategy]] = {}
 
 _INSTANCES: Dict[str, BaseStrategy] = {}
 

@@ -4,6 +4,7 @@ Sweep (15M). The rules run EXACTLY as delivered - these tests pin the
 fire/no-fire behaviour and the signal-contract levels.
 """
 from __future__ import annotations
+import pytest
 
 import numpy as np
 import pandas as pd
@@ -201,9 +202,9 @@ def test_sweep_refuses_without_an_actual_sweep():
 # registry + platform integration
 # ===========================================================================
 def test_owner_note_registry_contract():
+    # WIPE 3: registry empty; the modules stay on disk UNREGISTERED
     from app.strategies import OWNER_STRATEGY_IDS, STRATEGY_CLASSES
-    assert {"strategy_mrms_scalper", "strategy_pullback_trend",
-            "strategy_liquidity_sweep"} <= set(STRATEGY_CLASSES)
+    assert OWNER_STRATEGY_IDS == frozenset() and STRATEGY_CLASSES == {}
     assert set(STRATEGY_CLASSES) == set(OWNER_STRATEGY_IDS)
 
 
@@ -221,6 +222,7 @@ def test_all_three_are_live_and_universally_managed():
         assert sid not in ps and sid != "strategy_trendbreak_v2"
 
 
+@pytest.mark.skip(reason="OWNER WIPE 3 (2026-11-11): registry empty - needs a registered strategy; re-enabled when the owner's new strategies land")
 def test_backtests_run_and_use_the_declared_rrs():
     from app.strategies import all_strategies
     for sid in ("strategy_mrms_scalper", "strategy_liquidity_sweep"):

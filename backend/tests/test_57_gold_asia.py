@@ -375,8 +375,8 @@ def test_asia_be_moves_down_for_shorts(monkeypatch):
 # ---------------------------------------------------------------------------
 def test_asia_registry_and_paused_docs():
     from app.strategies import OWNER_STRATEGY_IDS, STRATEGY_CLASSES
-    assert SID in STRATEGY_CLASSES and SID in set(OWNER_STRATEGY_IDS)
-    assert len(OWNER_STRATEGY_IDS) == 6
+    # WIPE 3: unregistered (module stays on disk, never runs)
+    assert SID not in STRATEGY_CLASSES and OWNER_STRATEGY_IDS == frozenset()
     from app.learning.versions import START_PAUSED, lifecycle_of
     assert SID in START_PAUSED                # boots PAUSED (guide section 2)
     assert lifecycle_of(SID) == "LIVE"        # owner activation = trading

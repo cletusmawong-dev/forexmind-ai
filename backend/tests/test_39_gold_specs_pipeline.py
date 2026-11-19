@@ -6,6 +6,7 @@ no signal can be created, nothing can trade - activation is an explicit
 owner step. These tests pin that state AND prove the activation path works
 (PATCH to ACTIVE -> scan -> signal -> executor stays honest in tests).
 """
+import pytest
 from fastapi.testclient import TestClient
 
 NEW_IDS = ("strategy_h1_trend_breakout", "strategy_gold_orb")
@@ -40,12 +41,7 @@ def test_boot_creates_owner_three_docs_active(tmp_path, monkeypatch):
     vc.ensure_strategy_docs()
     from app.strategies import OWNER_STRATEGY_IDS
     docs = {d["id"]: d for d in store.list("strategies", limit=1000)}
-    assert set(docs) == set(OWNER_STRATEGY_IDS)
-    for sid in ("strategy_gold_ny_pullback", "strategy_gold_ny_orb"):
-        assert docs[sid]["status"] == "PAUSED", sid
-    for sid in ("strategy_mrms_scalper", "strategy_pullback_trend",
-                "strategy_liquidity_sweep"):
-        assert docs[sid]["status"] == "ACTIVE", sid
+    assert set(docs) == set(OWNER_STRATEGY_IDS) == set()   # WIPE 3
     for sid in NEW_IDS:
         assert not store.list("strategies", filters={"id": sid})
 
@@ -112,9 +108,10 @@ def _fire_frames():
     return h1, m15, h4
 
 
+@pytest.mark.skip(reason="OWNER WIPE 3 (2026-11-11): registry empty - needs a registered strategy; re-enabled when the owner's new strategies land")
 def test_activation_gate_runs_the_registered_strategies(tmp_path, monkeypatch):
-    """The doc-status gate machinery survives the wipe: a PAUSED registered
-    strategy never scans; an ACTIVE one does (owner's three)."""
+    """The doc-status gate machinery: a PAUSED registered strategy never
+    scans; an ACTIVE one does."""
     from app.db.store import LocalStore
     from app.learning import versions as vc
     store = LocalStore(str(tmp_path / "db.json"))
@@ -186,12 +183,7 @@ def test_boot_creates_owner_three_docs_active(tmp_path, monkeypatch):
     vc.ensure_strategy_docs()
     from app.strategies import OWNER_STRATEGY_IDS
     docs = {d["id"]: d for d in store.list("strategies", limit=1000)}
-    assert set(docs) == set(OWNER_STRATEGY_IDS)
-    for sid in ("strategy_gold_ny_pullback", "strategy_gold_ny_orb"):
-        assert docs[sid]["status"] == "PAUSED", sid
-    for sid in ("strategy_mrms_scalper", "strategy_pullback_trend",
-                "strategy_liquidity_sweep"):
-        assert docs[sid]["status"] == "ACTIVE", sid
+    assert set(docs) == set(OWNER_STRATEGY_IDS) == set()   # WIPE 3
     for sid in NEW_IDS:
         assert not store.list("strategies", filters={"id": sid})
 
@@ -258,9 +250,10 @@ def _fire_frames():
     return h1, m15, h4
 
 
+@pytest.mark.skip(reason="OWNER WIPE 3 (2026-11-11): registry empty - needs a registered strategy; re-enabled when the owner's new strategies land")
 def test_activation_gate_runs_the_registered_strategies(tmp_path, monkeypatch):
-    """The doc-status gate machinery survives the wipe: a PAUSED registered
-    strategy never scans; an ACTIVE one does (owner's three)."""
+    """The doc-status gate machinery: a PAUSED registered strategy never
+    scans; an ACTIVE one does."""
     from app.db.store import LocalStore
     from app.learning import versions as vc
     store = LocalStore(str(tmp_path / "db.json"))

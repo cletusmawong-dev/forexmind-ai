@@ -156,6 +156,7 @@ def test_full_volume_exit_completes_and_announces(env, monkeypatch, tmp_path):
 # ===========================================================================
 # 3. per-strategy entry timeframe
 # ===========================================================================
+@pytest.mark.skip(reason="OWNER WIPE 3 (2026-11-11): registry empty - needs a registered strategy; re-enabled when the owner's new strategies land")
 def test_entry_timeframe_patch_validation_and_metadata(env):
     c, store, monkeypatch = env
     # the scalper declares only 5M - anything else is refused
@@ -172,6 +173,7 @@ def test_entry_timeframe_patch_validation_and_metadata(env):
     assert rows["strategy_mrms_scalper"]["allowed_entry_tfs"] == ["5M"]
     assert rows["strategy_pullback_trend"]["default_entry_tf"] == "15M"
 
+@pytest.mark.skip(reason="OWNER WIPE 3 (2026-11-11): registry empty - needs a registered strategy; re-enabled when the owner's new strategies land")
 def test_scan_fetches_and_threads_the_configured_timeframe(env):
     """The 5M scalper's doc override: a 15M scan fetches a 5M frame and
     hands the strategy the right bars (params entry_tf threaded)."""
@@ -210,6 +212,7 @@ def test_scan_fetches_and_threads_the_configured_timeframe(env):
     assert captured[-1]["entry_tf"] == "5M"
     assert captured[-1]["bars"] == 600
 
+@pytest.mark.skip(reason="OWNER WIPE 3 (2026-11-11): registry empty - needs a registered strategy; re-enabled when the owner's new strategies land")
 def test_scan_without_override_keeps_the_scan_timeframe(env):
     c, store, monkeypatch = env
     import pandas as pd
@@ -327,6 +330,7 @@ def test_personal_account_uses_its_own_limit(env):
 # ===========================================================================
 # 6. per-strategy RECORD-ONLY (research) execution mode
 # ===========================================================================
+@pytest.mark.skip(reason="OWNER WIPE 3 (2026-11-11): registry empty - needs a registered strategy; re-enabled when the owner's new strategies land")
 def test_execution_mode_patch_roundtrip(env):
     c, store, monkeypatch = env
     r = c.patch("/api/strategies/strategy_mrms_scalper",

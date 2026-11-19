@@ -460,10 +460,10 @@ def test_tpc15_has_no_execution_surface():
 
 
 def test_registered_names_include_the_owner_note_three():
-    from app.strategies import all_strategies
-    names = {s.name for s in all_strategies().values()}
-    assert {"MRMS Scalper", "Pullback in Trend", "Liquidity Sweep",
-            "Gold NY EMA Pullback", "Gold NY Opening Range Breakout"} <= names
+    # WIPE 3: registry empty - the owner's modules stay on disk UNREGISTERED
+    from app.strategies import OWNER_STRATEGY_IDS, STRATEGY_CLASSES, all_strategies
+    assert OWNER_STRATEGY_IDS == frozenset() and STRATEGY_CLASSES == {}
+    assert set(all_strategies()) == set()
 
 def test_adapter_sell_candidate_mirror():
     from app.strategies.tpc15.live import TPC15PullbackStrategy
