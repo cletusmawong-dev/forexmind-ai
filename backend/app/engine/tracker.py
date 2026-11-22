@@ -181,28 +181,21 @@ class SignalTracker:
         # owner 2026-11-02 (detailed Telegram): the broker-confirmed close
         # carries the honest dollar result; when IT already announced (or
         # announced first) this tracked completion stays in-app only.
-        from ..notifications.fmt import duration_str, move_usd, px, usd
+        from ..notifications.cards import balance_for, trade_update_card
+        from ..notifications.fmt import move_usd
         _fresh = store.get("signals", sig["id"]) or {}
         _d = move_usd(sig.get("market"), sig.get("entry"), exit_price,
                       _fresh.get("mt5_volume") or sig.get("mt5_volume"))
-        _res = f"Result: {status} ({r:+.1f}R"
-        if _d is not None:
-            _res += f" = {usd(_d if r >= 0 else -_d)}"
-        _res += ")"
-        _dur = duration_str(sig.get("createdAt"), patch["completed_at"])
-        _lines = [f"{sig['strategy_name']} | {sig['signal_id']}", _res,
-                  f"Entry {px(sig.get('entry'))} -> Exit {px(exit_price)}"
-                  + (f" | Held {_dur}" if _dur else "")]
-        if _fresh.get("mfe_r") is not None:
-            _lines.append(f"MFE {_fresh.get('mfe_r', 0):+.1f}R | "
-                          f"MAE {_fresh.get('mae_r', 0):+.1f}R")
+        _pl = (_d if r >= 0 else -_d) if _d is not None else None
+        # the owner's Trade Update card (mockup 2026-11-22); dollars are
+        # honest lot math when available, else the R result line
         _announce = not (_type == "TRADE_COMPLETED"
                          and _fresh.get("mt5_confirmed"))
         if _announce:
-            notify(sig.get("userId"), _type,
-                   f"{'✅' if outcome == 'WIN' else '❌'} {outcome} - "
-                   f"{sig['market']} {sig['direction']}",
-                   "\n".join(_lines),
+            _title, _body = trade_update_card(
+                sig, close_px=exit_price, pl=_pl,
+                balance=balance_for(sig.get("userId")), r_multiple=r)
+            notify(sig.get("userId"), _type, _title, _body,
                    signal_id=sig["id"])
         store.create("agent_activity", {
             "userId": None, "kind": "ANALYSIS",

@@ -147,7 +147,10 @@ def test_full_volume_exit_completes_and_announces(env, monkeypatch, tmp_path):
         assert abs(doc["mt5_pl"] - 8.0) < 1e-9     # entry commission + both exits
         notes = store2.list("notifications",
                             filters={"type": "TRADE_COMPLETED"}, limit=5)
-        assert len(notes) == 1 and "WIN" in notes[0]["title"]
+        assert len(notes) == 1
+        # the owner's Trade Update card: result lives in the body money line
+        assert notes[0]["title"] == "🚨 Trade Update"
+        assert "💰 Profit:" in notes[0]["body"] and "+$8.00" in notes[0]["body"]
     finally:
         mt5._CONFIRMED_POSITIONS.clear()
         mt5._CONFIRMED_POSITIONS.update(prev_conf)

@@ -109,7 +109,7 @@ def test_sync_confirms_closed_trade(monkeypatch):
     assert doc["mt5_confirmed"] and doc["outcome"] == "WIN"
     assert doc["mt5_pl"] == 9.4                                  # 9.8 - 0.2 - 0.2
     notes = store.list("notifications", filters={"userId": "u1"})
-    assert any("broker-confirmed" in (x.get("title") or "") for x in notes)
+    assert any("Trade Update" in (x.get("title") or "") for x in notes)
     # idempotent: second sync does nothing
     assert X.sync_deals("u1") == 0
 
@@ -131,6 +131,8 @@ def test_sync_window_overlaps_lookback(monkeypatch):
          "volume": 0.05, "price": 1.0901, "profit": 5.0, "commission": 0, "swap": 0},
     ]}
     def fake_bridge(path, timeout=20):
+        if "since=" not in path:
+            return {"balance": 5000}     # the Trade Update card probes balance
         seen["path"] = path
         return deals
     monkeypatch.setattr(X, "bridge_get", fake_bridge)

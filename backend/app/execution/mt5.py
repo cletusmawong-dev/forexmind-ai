@@ -1523,29 +1523,13 @@ def _apply_fill(store, signal: dict, res: dict, lots: float) -> None:
         _dir = str(signal.get("direction") or "")
         _name = (signal.get("strategy_name") or signal.get("strategy_id") or "")
         _sid = signal.get("signal_id") or signal.get("id") or ""
-        _vol = res.get("volume") or lots
-        from ..notifications.fmt import (ctx_line, ladder_lines, move_usd,
-                                         px, usd)
-        _risk_usd = move_usd(signal.get("market"), _e, _sl, _vol)
-        _lines = [f"{_name} | {_sid}",
-                  f"Filled {_vol} lots at {px(_e)}"
-                  + (f" (slippage {_slip:+.8g})" if _slip else "")
-                  + f" | Ticket #{res.get('ticket')}"]
-        if _sl:
-            _lines.append(f"SL {px(_sl)}"
-                          + (f" = risk {usd(_risk_usd)}"
-                             if _risk_usd is not None else ""))
-        _ladder = ladder_lines(signal, _vol, ref_px=_e)
-        if _ladder:
-            _lines += ["", _ladder, ""]
-        else:
-            _lines += ["", "No fixed TP by rule - managed trail + time exit.", ""]
-        _lines.append("AI trade manager: active on this position "
-                      "(BE at +1R, lock at +2R).")
-        _body = "\n".join(_lines)
-        notify(signal.get("userId") or settings.owner_user_id, "TRADE_ENTERED",
-               f"{'🟢' if _dir.upper() == 'BUY' else '🔴'} ENTERED - "
-               f"{signal.get('market')} {_dir}", _body,
+        # the owner's Trading Signal card (mockup 2026-11-22): exact layout,
+        # fill price as the honest entry, honest no-TP line, live balance
+        from ..notifications.cards import balance_for, signal_card
+        _owner = signal.get("userId") or settings.owner_user_id
+        _title, _body = signal_card(signal, fill_px=_e,
+                                    balance=balance_for(_owner))
+        notify(_owner, "TRADE_ENTERED", _title, _body,
                signal_id=signal.get("id"))
     except Exception:
         pass
@@ -1879,20 +1863,16 @@ def apply_deals(user_id: str, deals: List[dict]) -> int:
             "mt5_closed_at": datetime.now(timezone.utc).isoformat()})
         updated += 1
         _CONFIRMED_POSITIONS.add(pos_id)
-        from ..notifications.fmt import duration_str, px, usd
+        # the owner's Trade Update card (mockup 2026-11-22): TP HIT / SL HIT
+        # by where the trade closed, broker-confirmed dollars, live balance
+        from ..notifications.cards import balance_for, trade_update_card
         from ..notifications.service import notify
         _sdoc = docs[0]
-        _oc = "WIN" if pl > 0 else ("LOSS" if pl < 0 else "BREAK-EVEN")
-        _dur = duration_str(_sdoc.get("createdAt"), _sdoc.get("mt5_closed_at"))
-        _lines = [f"{_sdoc.get('strategy_name') or '-'} | {sig_id}",
-                  f"Broker-confirmed result: {usd(pl)} on {vol} lots",
-                  f"Entry {px(_sdoc.get('mt5_open_price') or _sdoc.get('entry'))}"
-                  f" -> Close {px(_sdoc.get('mt5_close_price'))}"
-                  + (f" | Held {_dur}" if _dur else "")]
-        notify(user_id, "TRADE_COMPLETED",
-               f"{'✅' if pl > 0 else ('❌' if pl < 0 else '➖')} {_oc} - "
-               f"{_sdoc.get('market')} {_sdoc.get('direction')} (broker-confirmed)",
-               "\n".join(_lines),
+        _title, _body = trade_update_card(
+            _sdoc, close_px=(p["exits"][-1].get("price")
+                             or _sdoc.get("mt5_close_price")), pl=pl,
+            balance=balance_for(user_id, store=store))
+        notify(user_id, "TRADE_COMPLETED", _title, _body,
                signal_id=_sdoc["id"],
                meta={"mt5_pl": pl, "position_id": pos_id},
                store=store)
