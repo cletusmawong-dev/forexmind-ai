@@ -106,7 +106,8 @@ def test_asia_fires_buy_with_exact_levels():
     assert e["be_trigger_r"] == 0.75 and e["be_lock_r"] == 0.1
     assert e["session_close_utc"] == "20:45" and e["no_fixed_tp"] is True
     assert e["friday_flatten_utc"] == "20:45"
-    assert cand.strategy_version == "1.0" and cand.score == 50
+    assert e["skip_nfp"] is True                   # v1.1 (delivered package)
+    assert cand.strategy_version == "1.1" and cand.score == 50
 
 
 def test_asia_fires_sell_in_downtrend_with_sl_at_asian_high():
@@ -192,20 +193,17 @@ def test_asia_asian_range_is_the_manual_mark():
 # account-level rules (guide section 5) + the shared gold lock (section 6)
 # ---------------------------------------------------------------------------
 def test_asia_rule_set_and_shared_gold_lock():
+    # FINAL BOOK rules (guide section 4.2 BALANCED preset, 2026-11-22)
     r = rules_for(SID)
-    assert r["risk_usd"] == 50.0                 # 1.0% - NOT the pair's 75
-    assert r["risk_halving_at_target_frac"] == 0.7
-    assert r["max_open_positions"] == 1 and r["max_spread_usd"] == 0.50
-    assert r["soft_stop_group"] == "gold_asia"   # own daily counter
-    assert r["daily_soft_stop_usd"] == 150.0 and r["daily_max_losses"] == 2
-    assert r["scan_bars"] >= 20000               # guide section 8: ~22k better
-    assert r["position_lock_group"] == "gold_xau"
-    # section 6: ONE gold position at a time across ALL gold strategies
-    assert set(ids_for_lock_group("gold_xau")) == {
-        "strategy_gold_ny_pullback", "strategy_gold_ny_orb", SID}
-    for gsid in ("strategy_gold_ny_pullback", "strategy_gold_ny_orb"):
-        assert rules_for(gsid)["position_lock_group"] == "gold_xau"
-    assert ids_for_group("gold_asia") == [SID]
+    assert r["risk_usd"] == 87.5                 # 1.75% of the $5k Aqua account
+    assert r["boost_after_profit_usd"] == 120.0 and r["boost_mult"] == 1.5
+    assert r["max_spread_usd"] == 0.50
+    assert r["daily_max_losses"] == 2            # account-wide losing-exit stop
+    assert r["scan_bars"] >= 12000               # delivered module header
+    assert r["risk_weight"] == 1.0
+    # the wiped WIPE-2 gold pair is unregistered - no rules, never scanned
+    assert rules_for("strategy_gold_ny_pullback") == {}
+    assert rules_for("strategy_gold_ny_orb") == {}
     assert rules_for("strategy_mrms_scalper") == {}   # FX untouched
 
 
@@ -228,21 +226,27 @@ def test_gold_lock_gate_blocks_cross_strategy_entries(monkeypatch, tmp_path):
     sig = {"signal_id": "SIG-AS1", "strategy_id": SID}
     sr = rules_for(SID)
 
-    # an open NEW-YORK gold trade blocks GOLDASIA (section 6 shared lock)
+    # an open NEW-YORK gold trade (XAUUSD) blocks GOLDASIA - one open
+    # position per SYMBOL across strategies (guide section 0; the comment
+    # has no signal doc and the broker symbol prefix resolves the market)
     def bridge_gold(path, timeout=8):
         if "/positions" in path:
-            return {"positions": [{"comment": "SIG-NY1"}]}
-        return {"bid": 2000.0, "ask": 2000.2}
+            return {"positions": [{"comment": "SIG-NY1", "symbol": "XAUUSD.m"}]}
+        if "/quote" in path:
+            return {"bid": 2650.0, "ask": 2650.2}
+        return {"equity": 5000.0, "balance": 5000.0}
 
     monkeypatch.setattr(X, "bridge_get", bridge_gold)
     ok, code, why = X._strategy_entry_gates(store, "u1", sig, "XAUUSD", sr)
-    assert not ok and code == "MAX_OPEN_POSITIONS" and "gold" in why
+    assert not ok and code == "MAX_OPEN_POSITIONS" and "per symbol" in why
 
     # an open FX trade does NOT block GOLDASIA
     def bridge_fx(path, timeout=8):
         if "/positions" in path:
-            return {"positions": [{"comment": "SIG-FX1"}]}
-        return {"bid": 2000.0, "ask": 2000.2}
+            return {"positions": [{"comment": "SIG-FX1", "symbol": "EURUSDm"}]}
+        if "/quote" in path:
+            return {"bid": 2650.0, "ask": 2650.2}
+        return {"equity": 5000.0, "balance": 5000.0}
 
     monkeypatch.setattr(X, "bridge_get", bridge_fx)
     ok, code, why = X._strategy_entry_gates(store, "u1", sig, "XAUUSD", sr)
@@ -375,11 +379,12 @@ def test_asia_be_moves_down_for_shorts(monkeypatch):
 # ---------------------------------------------------------------------------
 def test_asia_registry_and_paused_docs():
     from app.strategies import OWNER_STRATEGY_IDS, STRATEGY_CLASSES
-    # WIPE 3: unregistered (module stays on disk, never runs)
-    assert SID not in STRATEGY_CLASSES and OWNER_STRATEGY_IDS == frozenset()
+    # FINAL BOOK: registered and LIVE at registration (owner order 2026-11-22
+    # - the guide's PAUSED status was explicitly overridden, on record)
+    assert SID in STRATEGY_CLASSES and len(OWNER_STRATEGY_IDS) == 7
     from app.learning.versions import START_PAUSED, lifecycle_of
-    assert SID in START_PAUSED                # boots PAUSED (guide section 2)
-    assert lifecycle_of(SID) == "LIVE"        # owner activation = trading
+    assert START_PAUSED == {}                     # owner override on record
+    assert lifecycle_of(SID) == "LIVE"
     s = GoldAsiaRangeBOStrategy()
-    assert s.id == SID and s.short_name == "GOLDASIA" and s.version == "1.0"
+    assert s.id == SID and s.short_name == "GOLDASIA" and s.version == "1.1"
     assert s.timeframes == ["15M"] and s.markets == ["XAUUSD"]

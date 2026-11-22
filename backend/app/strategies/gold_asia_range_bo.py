@@ -1,6 +1,24 @@
 """
+FOREXMIND FINAL PACKAGE 2026-11-17  |  READY TO IMPLEMENT  |  rules frozen, verified
+ID: strategy_gold_asia_range_bo   SHORT: GOLDASIA (GARB-N)   VERSION: 1.1
+PAIR: XAUUSD only
+FEED: CLOSED 15M bars   (all times UTC, bar OPEN times; see guide for broker/server time)
+STATUS: LIVE - core leg (thin edge), risk_weight 1.0, plan GOLD_ASIA_BO_LOCKED
+PARAMETERS (frozen, do not tune):
+  Range   : high/low of 15M bars opening 00:00-05:45 UTC (the Asian range)
+  Trend   : last completed D1 close>SMA50>SMA200 = longs only, reverse = shorts only
+  Entry   : first 15M close beyond the range in trend direction, bars opening 06:00-15:45 UTC; fill next 15M open; 1 per day
+  SL      : opposite side of the Asian range   |   TP: none (20R placeholder, ignored)
+  BE      : at +0.75R move stop to entry +/- 0.1R   |   Trail: none
+  Time exit: flatten 20:45 UTC the same day (Friday too)
+  Filters : SKIP NFP days (skip_nfp=True, nfp_calendar.py + nfp_dates.json); spread guard 0.50 USD; 1 open position
+  Risk    : 1 x book risk, subject to the open-risk gate
+VERIFIED: run_r11_local_tests.py -> 907/907 trades matched, PF 1.43, +126.4R, WR 59.3%, 0 lookahead mismatches. Fragile peak: expect live PF 1.2-1.3
+GUIDE: FOREXMIND_IMPLEMENTATION_GUIDE_FINAL.md (entry/SL/TP/BE/trail/time exit, risk, kill criteria)
+------------------------------------------------------------------------------
 FOREXMIND strategy module: Gold Asian-Range Breakout
-(research name: GOLD_ASIA_RANGE_BO / round-9 strategy B)
+(research name: GOLD_ASIA_RANGE_BO_NONFP / GARB-N, round-11 core;
+ previous behaviour GOLD_ASIA_RANGE_BO / GARB is skip_nfp=False)
 Follows strategies/ STRATEGY MODULE TEMPLATE (owner spec 2026-11-02).
 =============================================================================
 
@@ -18,7 +36,14 @@ RULES (UTC; closed 15M bars only; bar times = bar OPEN times) — EXACT passing 
      No fixed profit target in live management. Candidate.tps carries a far 20R placeholder
      so the template coherence check passes; the locked plan IGNORES it.
   6. One signal per UTC calendar day (first qualifying break consumes the day).
-  7. Management (engine plan GOLD_ASIA_BO_LOCKED, NOT the strategy itself):
+  7. NFP skip (round-11 default skip_nfp=True): do not emit a signal whose entry
+     (next 15M open) falls on a rule-derived BLS Employment Situation (NFP) date.
+     Rule: Friday 3 weeks after the CES reference-week Friday (the Sunday–Saturday
+     week containing the 12th of the previous month); if that Friday is New Year's
+     Day, roll to the following Friday. This is NOT a simple first-Friday calendar.
+     Set skip_nfp=False to restore the pre-round-11 / GOLD_ASIA_RANGE_BO behaviour
+     (required for the existing 954-trade match test).
+  8. Management (engine plan GOLD_ASIA_BO_LOCKED, NOT the strategy itself):
        - when price reaches +0.75R, move stop to entry + 0.1R (long) / entry - 0.1R (short)
        - flatten everything at 20:45 UTC the same day
        - no partials, no trailing, no AI
@@ -33,7 +58,9 @@ TEMPLATE CONTRACT NOTES: same as gold_ny_orb.py. HTF (D1) is resampled from 15M 
 compute() with completed-bar alignment (22:00 UTC D1 offset to match research).
 detect_on_bar(state, i) only reads state. higher_frames is deliberately unused.
 Candidate.entry = close of the signal bar (template convention). Research filled at the
-next bar's open + half spread. Sessions are UTC.
+next bar's open + half spread. Sessions are UTC. NFP dates come from strategies/nfp_calendar.py
+(and calendars/nfp_dates.json). The live agent must keep that calendar in sync and still
+check the official BLS schedule (shutdown delays are not in the rule).
 
 NOT FINANCIAL ADVICE. Past backtest results do not guarantee future results.
 """
@@ -44,6 +71,7 @@ import numpy as np
 import pandas as pd
 
 from .base import BaseStrategy, Candidate
+from .nfp_calendar import nfp_mask
 
 
 # ----------------------------------------------------------------------------- helpers
@@ -116,11 +144,11 @@ class GoldAsiaRangeBOStrategy(BaseStrategy):
         "XAUUSD 15M breakout of the Asian session range: mark the high and low of "
         "00:00-06:00 UTC, then between 06:00 and 16:00 UTC take the first 15M close "
         "beyond the range in the direction of the last completed D1 trend "
-        "(close/SMA50/SMA200 aligned, no ADX). Stop at the opposite side of the Asian "
+        "(close/SMA50/SMA200 aligned, no ADX). Skip NFP release days by default. Stop at the opposite side of the Asian "
         "range. No fixed TP: at +0.75R move stop to entry+0.1R; flatten at 20:45 UTC. "
         "One trade per day. DO NOT change these parameters — the edge is fragile."
     )
-    version = "1.0"
+    version = "1.1"
     markets = ["XAUUSD"]
     timeframes = ["15M"]
     min_bars = 300
@@ -152,6 +180,9 @@ class GoldAsiaRangeBOStrategy(BaseStrategy):
         # Spread guard (engine-side); research used 0.35 round-trip
         "max_spread_usd": 0.50,
         "research_spread_usd": 0.35,
+        # Round-11 NFP skip (UTC calendar date of the entry / next-bar open).
+        # False restores the round-9 GOLD_ASIA_RANGE_BO trade list exactly.
+        "skip_nfp": True,
     }
     # Offline research ONLY. Live must keep base_params frozen — see FRAGILITY WARNING.
     experiment_variables: Dict[str, Any] = {
@@ -240,6 +271,17 @@ class GoldAsiaRangeBOStrategy(BaseStrategy):
                     used += 1
                     sig[i], stop[i] = -1, st
 
+        # Research cal_filter: drop trades whose UTC entry_time date is an NFP day.
+        nfp_hit = np.zeros(n, dtype=bool)
+        if bool(p.get("skip_nfp", True)):
+            nxt = pd.Series(out.index, index=out.index).shift(-1)
+            fallback = pd.Series(out.index + pd.Timedelta(minutes=15), index=out.index)
+            fill = pd.DatetimeIndex(nxt.where(nxt.notna(), fallback))
+            nfp_hit = nfp_mask(fill).to_numpy()
+            sig = np.where(nfp_hit, 0, sig)
+            stop = np.where(nfp_hit, np.nan, stop)
+
+        out["nfp_day"] = nfp_hit
         out["in_trade_window"] = in_trade
         out["in_asia_range"] = in_range
         out["asia_high"] = ash
@@ -310,13 +352,14 @@ class GoldAsiaRangeBOStrategy(BaseStrategy):
                 "asia_low": float(state["asia_low"].iloc[i]),
                 "ddir": float(state["ddir"].iloc[i]),
                 "candle_time_utc": str(state["time_utc"].iloc[i]),
+                "skip_nfp": bool(p.get("skip_nfp", True)),
                 "backtest_fill": "next_bar_open",
                 "friday_flatten_utc": f"{close_h:02d}:{close_m:02d}",
             },
             metadata={
                 "source": (
-                    "owner spec 2026-11-02 template; research round9 GOLD_ASIA_RANGE_BO "
-                    "exact: range=00-06 stop=opp be=0.75/0.1 exit=20:45 trend=dd"
+                    "owner spec 2026-11-02 template; research round11 GOLD_ASIA_RANGE_BO_NONFP "
+                    "exact: range=00-06 stop=opp be=0.75/0.1 exit=20:45 trend=dd skip_nfp=True"
                 )
             },
         )
@@ -365,6 +408,11 @@ class GoldAsiaRangeBOStrategy(BaseStrategy):
                 "label": f"BE at +{p['be_trigger_r']}R → entry±{p['be_lock_r']}R; flatten {p['session_close_hour_utc']:02d}:{p['session_close_minute_utc']:02d} UTC",
                 "ok": True,
                 "detail": "engine plan GOLD_ASIA_BO_LOCKED",
+            },
+            {
+                "label": "NFP-day skip" if p.get("skip_nfp", True) else "NFP-day skip disabled",
+                "ok": (not bool(p.get("skip_nfp", True))) or (not bool(g("nfp_day"))),
+                "detail": f"skip_nfp={bool(p.get('skip_nfp', True))}",
             },
         ]
         analysis = (

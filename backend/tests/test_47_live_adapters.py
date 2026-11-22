@@ -181,6 +181,8 @@ def test_strategy_docs_created_active_for_owner_three(fresh_store, monkeypatch):
     vc.ensure_strategy_docs()
     from app.strategies import OWNER_STRATEGY_IDS
     docs = {d["id"]: d for d in fresh_store.list("strategies", limit=1000)}
-    assert set(docs) == set(OWNER_STRATEGY_IDS) == set()   # WIPE 3
+    assert set(docs) == set(OWNER_STRATEGY_IDS)            # the FINAL BOOK
+    for sid in OWNER_STRATEGY_IDS:                          # all live at boot
+        assert docs[sid].get("status") == "ACTIVE"
 
 

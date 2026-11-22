@@ -57,7 +57,7 @@ def test_five_bridges_one_failure_does_not_block_the_rest(env, monkeypatch):
         if "slot3" in url:
             raise RuntimeError("bridge timeout")
         if str(path).startswith("/account"):
-            return {"balance": 1000, "equity": 1000}
+            return {"balance": 6000, "equity": 6000}
         if str(path).startswith("/quote"):
             return {"bid": 1.1, "ask": 1.1002}
         if str(path).startswith("/positions"):
@@ -141,7 +141,7 @@ def test_kill_switch_and_pick_list_and_idempotency(env, monkeypatch):
 
     def get(path, timeout=8):
         if str(path).startswith("/account"):
-            return {"balance": 1000, "equity": 1000}
+            return {"balance": 6000, "equity": 6000}
         if str(path).startswith("/quote"):
             return {"bid": 1.1, "ask": 1.1002}
         if str(path).startswith("/positions"):
@@ -176,7 +176,7 @@ def test_daily_loss_cap_blocks_only_that_account(env, monkeypatch):
         if str(path).startswith("/positions"):
             return {"positions": []}
         if str(path).startswith("/account"):
-            return {"balance": 1000, "equity": 1000}
+            return {"balance": 6000, "equity": 6000}
         if str(path).startswith("/quote"):
             return {"bid": 1.1, "ask": 1.1002}
         return {}
@@ -190,12 +190,16 @@ def test_daily_loss_cap_blocks_only_that_account(env, monkeypatch):
 
 
 def test_combined_gold_cap_stops_the_second_account(env, monkeypatch):
-    env.create("settings", {"combined_gold_cap_usd": 60}, doc_id="book_risk")
+    env.create("settings", {"combined_gold_cap_usd": 100}, doc_id="book_risk")
+    _gold = "strategy_gold_asia_range_bo"          # a registered gold id
     env.create("trading_accounts", _account(2, risk_per_trade_usd=50,
+                                            strategy_ids=[_gold],
                                             bridge_url="http://slot2:8702"), doc_id="g1")
     env.create("trading_accounts", _account(3, risk_per_trade_usd=50,
+                                            strategy_ids=[_gold],
                                             bridge_url="http://slot3:8703"), doc_id="g2")
-    gold = dict(SIG, market="XAUUSD", entry=2400.0, sl=2390.0, tp1=2430, tp2=2460, tp3=2490)
+    gold = dict(SIG, strategy_id=_gold, market="XAUUSD", entry=2400.0,
+                sl=2390.0, tp1=2430, tp2=2460, tp3=2490)
     posts = []
 
     def get(path, timeout=8):
@@ -228,7 +232,7 @@ def test_slot1_alone_stays_on_the_legacy_bridge(env, monkeypatch):
         return {"ok": True, "ticket": 11, "volume": payload["lots"], "price": 1.1}
 
     monkeypatch.setattr(X, "bridge_get", lambda path, timeout=8: (
-        {"balance": 1000, "equity": 1000} if str(path).startswith("/account")
+        {"balance": 6000, "equity": 6000} if str(path).startswith("/account")
         else {"bid": 1.1, "ask": 1.1002} if str(path).startswith("/quote")
         else {"positions": []} if str(path).startswith("/positions")
         else {"deals": []} if str(path).startswith("/deals")
@@ -238,5 +242,5 @@ def test_slot1_alone_stays_on_the_legacy_bridge(env, monkeypatch):
     X.execute_signal(dict(SIG), "u1")
     assert len(posts) == 1
     assert posts[0]["symbol"] == "EURUSD"
-    assert posts[0]["lots"] == pytest.approx(0.25)
+    assert posts[0]["lots"] == pytest.approx(0.21)
     assert "fanout_results" not in (env.get("signals", "sig1") or {})

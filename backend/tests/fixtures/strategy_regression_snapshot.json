@@ -1,8 +1,8 @@
 {
  "meta": {
-  "captured_at_git_head": "6aed38c",
+  "captured_at_git_head": "d60e00c",
   "n_bars": 900,
-  "note": "re-baselined 2026-11-11: OWNER WIPE 3 - registry empty; the 6 registered owner strategies left the snapshot (verified byte-identical at 6aed38c, 1003 passed) and stay on disk unregistered; the 3 dormant research strategies remain snapshot by module path, unchanged",
+  "note": "re-baselined 2026-11-22: the owner's FINAL BOOK (package 2026-11-17) registered - the 7 book strategies enter the snapshot DORMANT on the synthetic frames (0 signals, 0 trades - their setups never occur on generic walks; rule behaviour is pinned by tests/test_59_final_book.py from the delivered module tests); the 3 dormant research strategies unchanged. Previous baseline 5a575c5dbf67bfca (WIPE 3, 2026-11-11) verified byte-identical before this change.",
   "purpose": "strategy regression anchor",
   "seed": 20261102
  },
@@ -1453,6 +1453,89 @@
        126.955212528
       ]
      },
+     "detect_25": null,
+     "detect_60": null
+    }
+   }
+  },
+  "strategy_fx_eod_trend_fade": {
+   "hash": "7ddfa204b5a87684abe10641e3f50534d4d40b5aa999e0ebe7c3ccaca68ad54f",
+   "markets": {
+    "EURUSD": {
+     "backtest": [],
+     "detect_0": null,
+     "detect_25": null,
+     "detect_60": null
+    },
+    "GBPUSD": {
+     "backtest": [],
+     "detect_0": null,
+     "detect_25": null,
+     "detect_60": null
+    }
+   }
+  },
+  "strategy_gold_asia_range_bo": {
+   "hash": "29a740790dce959d36066047fdb2d1b73223e1dbaa29404e1de5ef06f2d0e54a",
+   "markets": {
+    "XAUUSD": {
+     "backtest": [],
+     "detect_0": null,
+     "detect_25": null,
+     "detect_60": null
+    }
+   }
+  },
+  "strategy_gold_box_bo": {
+   "hash": "29a740790dce959d36066047fdb2d1b73223e1dbaa29404e1de5ef06f2d0e54a",
+   "markets": {
+    "XAUUSD": {
+     "backtest": [],
+     "detect_0": null,
+     "detect_25": null,
+     "detect_60": null
+    }
+   }
+  },
+  "strategy_gold_compression_bo_trail_5m": {
+   "hash": "29a740790dce959d36066047fdb2d1b73223e1dbaa29404e1de5ef06f2d0e54a",
+   "markets": {
+    "XAUUSD": {
+     "backtest": [],
+     "detect_0": null,
+     "detect_25": null,
+     "detect_60": null
+    }
+   }
+  },
+  "strategy_gold_ny_trendday_orb_trail": {
+   "hash": "29a740790dce959d36066047fdb2d1b73223e1dbaa29404e1de5ef06f2d0e54a",
+   "markets": {
+    "XAUUSD": {
+     "backtest": [],
+     "detect_0": null,
+     "detect_25": null,
+     "detect_60": null
+    }
+   }
+  },
+  "strategy_usdjpy_london_trend_cont": {
+   "hash": "727fdcde8bdc62bf4d034b5a7c393e8b385b1622218a61d704160b280acf484b",
+   "markets": {
+    "USDJPY": {
+     "backtest": [],
+     "detect_0": null,
+     "detect_25": null,
+     "detect_60": null
+    }
+   }
+  },
+  "strategy_usdjpy_prior_week_bo": {
+   "hash": "727fdcde8bdc62bf4d034b5a7c393e8b385b1622218a61d704160b280acf484b",
+   "markets": {
+    "USDJPY": {
+     "backtest": [],
+     "detect_0": null,
      "detect_25": null,
      "detect_60": null
     }

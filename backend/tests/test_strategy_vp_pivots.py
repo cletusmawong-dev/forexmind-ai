@@ -347,7 +347,8 @@ def test_owner_wipe_boot_purges_unregistered_docs(store):
     boot ACTIVE with the scalper pinned to its 5M entry timeframe."""
     from app.strategies import OWNER_STRATEGY_IDS
     docs = {d["id"]: d for d in store.list("strategies", limit=1000)}
-    assert set(docs) == set(OWNER_STRATEGY_IDS) == set()   # WIPE 3: full purge
+    assert set(docs) == set(OWNER_STRATEGY_IDS)   # purge keeps only the BOOK
+    assert "strategy_1_vp_pivots" not in docs     # this module stays unregistered
 
 def test_set_param_direct_after_wipe_rejects_unknown(store):
     """OWNER WIPE 2026-10-10: with zero registered strategies every param

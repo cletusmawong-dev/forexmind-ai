@@ -30,17 +30,10 @@ from ..strategies import get_strategy
 # testing. Docs for these strategies are therefore created PAUSED; the
 # owner activates them explicitly (Strategies screen / audited PATCH).
 START_PAUSED = {
-    "strategy_h1_trend_breakout",
-    "strategy_gold_orb",
-    # the owner's gold pair (implementation guide 2026-11-02, section 2):
-    # docs boot PAUSED - the owner unpauses only after the 2-4 week demo
-    # forward test. Lifecycle stays default LIVE so activation = trading.
-    "strategy_gold_ny_pullback",
-    "strategy_gold_ny_orb",
-    # GOLDASIA (owner guide GOLDASIA section 2): boots PAUSED at 1.0.
-    # BORDERLINE/FRAGILE edge - the guide's own gate is a demo forward test
-    # before unpausing on a challenge account.
-    "strategy_gold_asia_range_bo",
+    # FINAL BOOK (2026-11-17): the owner ordered ALL SEVEN live at
+    # registration - the guide's own PAUSED status for FXFADE + UJ-LTC is
+    # OVERRIDDEN by that explicit order (their risk_weight 0.5 still applies).
+    # start_paused / probationary extras stay on their signals for the record.
 }
 
 LIFECYCLE = {

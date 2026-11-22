@@ -37,43 +37,64 @@ GOLD_ASIA_GROUP = "gold_asia"
 # Aqua -$200/-$500 walls with concurrent gold breakouts.
 GOLD_LOCK_GROUP = "gold_xau"
 
+# FINAL BOOK (owner guide FOREXMIND_IMPLEMENTATION_GUIDE_FINAL.md 2026-11-17,
+# section 4): one account-level preset the owner picked - BALANCED phase 1.
+#   risk_usd 87.50 (1.75% of $5k) for every core leg; FXFADE + UJ-LTC take
+#   HALF via their signals' risk_weight 0.5 (guide section 5 item 4).
+#   boost: x1.5 once profit >= $120 (30% of the phase-1 target).
+#   daily_max_losses 2: ACCOUNT-WIDE (stop new entries after 2 losing exits).
+#   The open-risk gate (section 4.3) lives in execution/mt5.py and applies to
+#   every registered strategy; it is always on, both presets, both phases.
 STRATEGY_RISK_RULES: Dict[str, Dict[str, Any]] = {
-    "strategy_gold_ny_pullback": {
-        "scan_bars": 12000,   # D1 SMA200 regime needs ~10k+ 15M bars (guide section 3)
-        "risk_usd": 75.0,
-        "risk_halving_at_target_frac": 0.7,
-        "max_open_positions": 1,
-        "max_spread_usd": 0.50,
-        "soft_stop_group": GOLD_NY_GROUP,
-        "daily_soft_stop_usd": 150.0,
+    "strategy_gold_compression_bo_trail_5m": {
+        "risk_usd": 87.5, "risk_weight": 1.0,
+        "boost_after_profit_usd": 120.0, "boost_mult": 1.5,
         "daily_max_losses": 2,
-        "position_lock_group": GOLD_LOCK_GROUP,
-    },
-    "strategy_gold_ny_orb": {
-        "scan_bars": 12000,   # D1 SMA200 regime needs ~10k+ 15M bars (guide section 3)
-        "risk_usd": 75.0,
-        "risk_halving_at_target_frac": 0.7,
-        "max_open_positions": 1,
         "max_spread_usd": 0.50,
-        "soft_stop_group": GOLD_NY_GROUP,
-        "daily_soft_stop_usd": 150.0,
-        "daily_max_losses": 2,
-        "position_lock_group": GOLD_LOCK_GROUP,
+        "scan_bars": 30000,   # 5M feed: D1 SMA200 needs ~30k 5M bars (guide section 2)
     },
-    # GOLDASIA (owner guide IMPLEMENTATION_GUIDE_GOLDASIA.md, section 5):
-    # borderline edge -> 1.0% risk ($50 on $5k), halved at 70% of target.
-    # Own daily counter, same thresholds. Section 6: shares the one-gold-
-    # position lock with the rest of the gold book.
     "strategy_gold_asia_range_bo": {
-        "scan_bars": 22000,   # guide section 8: >=10k needed, ~22k better (D1 SMA200)
-        "risk_usd": 50.0,
-        "risk_halving_at_target_frac": 0.7,
-        "max_open_positions": 1,
-        "max_spread_usd": 0.50,
-        "soft_stop_group": GOLD_ASIA_GROUP,
-        "daily_soft_stop_usd": 150.0,
+        "risk_usd": 87.5, "risk_weight": 1.0,
+        "boost_after_profit_usd": 120.0, "boost_mult": 1.5,
         "daily_max_losses": 2,
-        "position_lock_group": GOLD_LOCK_GROUP,
+        "max_spread_usd": 0.50,
+        "scan_bars": 12000,   # D1 SMA200 regime (guide section 2)
+    },
+    "strategy_gold_ny_trendday_orb_trail": {
+        "risk_usd": 87.5, "risk_weight": 1.0,
+        "boost_after_profit_usd": 120.0, "boost_mult": 1.5,
+        "daily_max_losses": 2,
+        "max_spread_usd": 0.50,
+        "scan_bars": 12000,
+    },
+    "strategy_gold_box_bo": {
+        "risk_usd": 87.5, "risk_weight": 1.0,
+        "boost_after_profit_usd": 120.0, "boost_mult": 1.5,
+        "daily_max_losses": 2,
+        "max_spread_usd": 0.50,
+        "scan_bars": 12000,
+    },
+    "strategy_usdjpy_prior_week_bo": {
+        "risk_usd": 87.5, "risk_weight": 1.0,
+        "boost_after_profit_usd": 120.0, "boost_mult": 1.5,
+        "daily_max_losses": 2,
+        "max_spread_usd": 0.030,
+        "scan_bars": 12000,
+    },
+    "strategy_fx_eod_trend_fade": {
+        "risk_usd": 87.5, "risk_weight": 0.5,   # HALF book risk (guide section 3.6)
+        "boost_after_profit_usd": 120.0, "boost_mult": 1.5,
+        "daily_max_losses": 2,
+        "max_spread_usd_by_market": {          # guide section 3.6 spread guards
+            "EURUSD": 0.00024, "GBPUSD": 0.00030, "USDJPY": 0.030},
+        "scan_bars": 12000,
+    },
+    "strategy_usdjpy_london_trend_cont": {
+        "risk_usd": 87.5, "risk_weight": 0.5,   # HALF book risk (guide section 3.7)
+        "boost_after_profit_usd": 120.0, "boost_mult": 1.5,
+        "daily_max_losses": 2,
+        "max_spread_usd": 0.030,
+        "scan_bars": 4000,    # D1 ATR14 only (guide section 3.7)
     },
 }
 
@@ -85,9 +106,13 @@ STRATEGY_RISK_RULES: Dict[str, Dict[str, Any]] = {
 # injects server_utc_offset_hours (the guide-sanctioned parameter) from
 # the live bridge clock - dynamic, so EU DST changes need no redeploy.
 SERVER_TZ_IDS = frozenset({
-    "strategy_gold_ny_pullback",
-    "strategy_gold_ny_orb",
+    "strategy_gold_compression_bo_trail_5m",
     "strategy_gold_asia_range_bo",
+    "strategy_gold_ny_trendday_orb_trail",
+    "strategy_gold_box_bo",
+    "strategy_usdjpy_prior_week_bo",
+    "strategy_fx_eod_trend_fade",
+    "strategy_usdjpy_london_trend_cont",
 })
 
 

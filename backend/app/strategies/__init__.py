@@ -48,13 +48,41 @@ from .strategy_pullback_trend import PullbackInTrend  # noqa: F401
 from .strategy_liquidity_sweep import LiquiditySweep  # noqa: F401
 from .gold_ny_pullback import GoldNYPullbackStrategy  # noqa: F401
 from .gold_ny_orb import GoldNYORBStrategy            # noqa: F401
-from .gold_asia_range_bo import GoldAsiaRangeBOStrategy  # noqa: F401
+
+# FINAL BOOK (owner package 2026-11-17, guide FOREXMIND_IMPLEMENTATION_GUIDE_FINAL.md):
+# seven strategies replace the wiped book. GOLDCB5 replaces nothing (new);
+# GOLDASIA is the SAME id as the old module - the owner's v1.1 (skip-NFP)
+# file supersedes the old v1.0 per the package. The old six modules above
+# stay UNREGISTERED so historical signals/journal keep their meaning.
+from .gold_compression_bo_trail_5m import GoldCompressionBOTrail5MStrategy
+from .gold_asia_range_bo import GoldAsiaRangeBOStrategy
+from .gold_ny_trendday_orb_trail import GoldNYTrendDayORBTrailStrategy
+from .gold_box_bo import GoldBoxBOStrategy
+from .usdjpy_prior_week_bo import USDJPYPriorWeekBOStrategy
+from .fx_eod_trend_fade import FXEODTrendFadeStrategy
+from .usdjpy_london_trend_cont import USDJPYLondonTrendContStrategy
 
 # canonical registry ids - the tests assert against THIS (single source of
 # truth, so adding a strategy never means re-pinning eight files)
-OWNER_STRATEGY_IDS = frozenset()
+OWNER_STRATEGY_IDS = frozenset({
+    GoldCompressionBOTrail5MStrategy.id,
+    GoldAsiaRangeBOStrategy.id,
+    GoldNYTrendDayORBTrailStrategy.id,
+    GoldBoxBOStrategy.id,
+    USDJPYPriorWeekBOStrategy.id,
+    FXEODTrendFadeStrategy.id,
+    USDJPYLondonTrendContStrategy.id,
+})
 
-STRATEGY_CLASSES: Dict[str, Type[BaseStrategy]] = {}
+STRATEGY_CLASSES: Dict[str, Type[BaseStrategy]] = {
+    GoldCompressionBOTrail5MStrategy.id: GoldCompressionBOTrail5MStrategy,
+    GoldAsiaRangeBOStrategy.id: GoldAsiaRangeBOStrategy,
+    GoldNYTrendDayORBTrailStrategy.id: GoldNYTrendDayORBTrailStrategy,
+    GoldBoxBOStrategy.id: GoldBoxBOStrategy,
+    USDJPYPriorWeekBOStrategy.id: USDJPYPriorWeekBOStrategy,
+    FXEODTrendFadeStrategy.id: FXEODTrendFadeStrategy,
+    USDJPYLondonTrendContStrategy.id: USDJPYLondonTrendContStrategy,
+}
 
 _INSTANCES: Dict[str, BaseStrategy] = {}
 

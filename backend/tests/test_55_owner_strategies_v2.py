@@ -202,10 +202,13 @@ def test_sweep_refuses_without_an_actual_sweep():
 # registry + platform integration
 # ===========================================================================
 def test_owner_note_registry_contract():
-    # WIPE 3: registry empty; the modules stay on disk UNREGISTERED
+    # FINAL BOOK (2026-11-17 package): exactly the owner's seven registered
+    # (the MRMS/Pullback/Sweep modules stay on disk UNREGISTERED)
     from app.strategies import OWNER_STRATEGY_IDS, STRATEGY_CLASSES
-    assert OWNER_STRATEGY_IDS == frozenset() and STRATEGY_CLASSES == {}
     assert set(STRATEGY_CLASSES) == set(OWNER_STRATEGY_IDS)
+    assert len(OWNER_STRATEGY_IDS) == 7
+    assert not ({"strategy_mrms_scalper", "strategy_pullback_trend",
+                 "strategy_liquidity_sweep"} & set(STRATEGY_CLASSES))
 
 
 def test_all_three_are_live_and_universally_managed():
@@ -222,14 +225,18 @@ def test_all_three_are_live_and_universally_managed():
         assert sid not in ps and sid != "strategy_trendbreak_v2"
 
 
-@pytest.mark.skip(reason="OWNER WIPE 3 (2026-11-11): registry empty - needs a registered strategy; re-enabled when the owner's new strategies land")
 def test_backtests_run_and_use_the_declared_rrs():
+    # every registered FINAL BOOK module: backtest runs (returns a list) and
+    # the one real-TP plan declares its 3R (the far 20R placeholders are
+    # flagged no_fixed_tp and are NOT trade targets - guide section 3)
+    import os as _os
+    import sys as _sys
+    _sys.path.insert(0, _os.path.dirname(__file__))
+    from strategy_harness import synth_frame
     from app.strategies import all_strategies
-    for sid in ("strategy_mrms_scalper", "strategy_liquidity_sweep"):
+    for sid in sorted(all_strategies()):
         s = all_strategies()[sid]
-        df = _mrms_df() if "mrms" in sid else _sweep_15m("BUY")
-        trades = s.backtest(pd.concat([df] * 2), max_hold_bars=100)
-        assert isinstance(trades, list)
-    s = all_strategies()["strategy_pullback_trend"]
-    rrs = s.tp_rrs(s.get_parameters())
-    assert rrs == [2.0]
+        trades = s.backtest(synth_frame(abs(hash(sid)) % 500), max_hold_bars=100)
+        assert isinstance(trades, list), sid
+    tdt = all_strategies()["strategy_gold_ny_trendday_orb_trail"]
+    assert tdt.tp_rrs(tdt.get_parameters()) == [3.0]

@@ -512,48 +512,49 @@ def _reject_pretrade(store, signal: dict, user_id: str, market: str,
 
 def _strategy_entry_gates(store, user_id: str, signal: dict, market: str,
                           sr: dict) -> tuple:
-    """Owner guide 2026-11-02 section 5 - account-level gates for
-    strategies that declare them (the gold pair). ALL fail-closed:
-    a check that cannot run refuses the entry (missed trade, never a
-    wrong trade)."""
+    """FINAL BOOK gates (owner guide 2026-11-17, sections 0 + 4.2 + 4.3) -
+    ALWAYS on for every registered strategy, ALL fail-closed:
+      (a) one open position per SYMBOL across strategies (guide section 0)
+      (b) spread cap - per market when the rule carries a by-market map
+          (FXFADE: EURUSD 0.00024 / GBPUSD 0.00030 / USDJPY 0.030)
+      (c) account-wide daily loss counter (Balanced: 2 losing exits)
+      (d) the open-risk gate (section 4.3): new_risk + open_risk must fit
+          min($250 - $10 - today's P&L, room above the $4,500 floor);
+          if the room is below 25% of the intended size -> SKIP, else the
+          room is stashed on the signal and sizing caps at it."""
     import pandas as _pd
-    # (a) one open position per strategy + the shared gold lock (GOLDASIA
-    #     guide section 6: one open gold position at a time ACROSS the gold
-    #     strategies, so the book never stacks the Aqua walls)
-    max_open = int(sr.get("max_open_positions") or 0)
-    lock_grp = sr.get("position_lock_group")
-    lock_ids = set()
-    if lock_grp:
-        from ..risk.strategy_rules import ids_for_lock_group
-        lock_ids = set(ids_for_lock_group(lock_grp)) - {signal.get("strategy_id")}
-    if max_open >= 1 or lock_ids:
-        try:
-            data = bridge_get("/positions", timeout=8) or {}
-            comments = {str(p.get("comment") or "").strip()
-                        for p in (data.get("positions") or [])}
-            open_same, open_lock = 0, 0
-            for c in comments:
-                if not c:
-                    continue
-                doc = store.list("signals", filters={"signal_id": c}, limit=1)
-                if doc:
-                    dsid = doc[0].get("strategy_id")
-                    if dsid == signal.get("strategy_id"):
-                        open_same += 1
-                    elif dsid in lock_ids:
-                        open_lock += 1
-        except Exception as exc:
-            return False, "POSITION_CHECK_FAILED", (
-                f"open-position check could not run ({type(exc).__name__}) - refusing fail-closed")
-        if max_open >= 1 and open_same >= max_open:
-            return False, "MAX_OPEN_POSITIONS", (
-                f"strategy already has {open_same} open position(s) (max {max_open})")
-        if open_lock >= 1:
-            return False, "MAX_OPEN_POSITIONS", (
-                f"one open gold position at a time across the gold strategies "
-                f"(guide section 6) - {open_lock} other gold trade(s) running")
-    # (b) spread cap (USD price units; XAUUSD spread 0.50 = 50 cents)
-    cap = float(sr.get("max_spread_usd") or 0)
+
+    def _pos_market(p: dict) -> Optional[str]:
+        # resolve an open position to the APP market: the ticket comment is
+        # the signal_id -> the signal doc carries the market; else the
+        # broker symbol's prefix (XAUUSD.m / EURUSDm / ...).
+        c = str(p.get("comment") or "").strip()
+        if c:
+            doc = store.list("signals", filters={"signal_id": c}, limit=1)
+            if doc and doc[0].get("market"):
+                return str(doc[0]["market"])
+        sym = str(p.get("symbol") or p.get("app_market") or "").upper()
+        for m in ("XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "NAS100"):
+            if sym.startswith(m):
+                return m
+        return None
+
+    # (a) one open position per symbol
+    try:
+        data = bridge_get("/positions", timeout=8) or {}
+        positions = list(data.get("positions") or [])
+        open_same = sum(1 for p in positions if _pos_market(p) == market)
+    except Exception as exc:
+        return False, "POSITION_CHECK_FAILED", (
+            f"open-position check could not run ({type(exc).__name__}) - refusing fail-closed")
+    if open_same >= 1:
+        return False, "MAX_OPEN_POSITIONS", (
+            f"{market} already has {open_same} open position(s) - one open "
+            "position per symbol (guide section 0)")
+
+    # (b) spread cap
+    cap = ((sr.get("max_spread_usd_by_market") or {}).get(market)
+           or sr.get("max_spread_usd") or 0)
     if cap > 0:
         try:
             q = bridge_get(f"/quote?market={market}", timeout=8) or {}
@@ -564,35 +565,72 @@ def _strategy_entry_gates(store, user_id: str, signal: dict, market: str,
                     f"live quote unusable (bid {bid}, ask {ask}) - refusing fail-closed")
             if spr > cap:
                 return False, "SPREAD_TOO_WIDE", (
-                    f"live spread {spr:.2f} USD > the {cap:.2f} cap (guide section 4)")
+                    f"live spread {spr:.5f} > the {cap:.5f} cap (guide sections 3.x)")
         except Exception as exc:
             return False, "QUOTE_UNAVAILABLE", (
                 f"live quote unavailable ({type(exc).__name__}) - refusing fail-closed")
-    # (c) shared daily soft stop (pair-level counter)
-    grp = sr.get("soft_stop_group")
-    if grp:
-        from ..risk.strategy_rules import ids_for_group
-        ids = set(ids_for_group(grp))
-        today = _pd.Timestamp.utcnow().strftime("%Y-%m-%d")
-        todays = store.list("signals", filters={"userId": user_id, "day": today},
-                            limit=500) or []
-        pl, losses = 0.0, 0
-        for d in todays:
-            if d.get("strategy_id") not in ids or not d.get("completed"):
-                continue
-            p_ = float(d.get("mt5_pl") or 0.0)
-            pl += p_
-            if p_ < 0:
-                losses += 1
-        cap_usd = float(sr.get("daily_soft_stop_usd") or 0)
-        if cap_usd and pl <= -cap_usd:
-            return False, "DAILY_SOFT_STOP", (
-                f"pair day P&L {pl:+.2f} <= -{cap_usd:.0f} - no new entries today")
-        max_losses = int(sr.get("daily_max_losses") or 0)
-        if max_losses and losses >= max_losses:
-            return False, "DAILY_MAX_LOSSES", (
-                f"{losses} losing trades today (max {max_losses}) - no new entries today")
+
+    # (c)+(d) need today's closed P&L (account-wide)
+    today = _pd.Timestamp.utcnow().strftime("%Y-%m-%d")
+    todays = store.list("signals", filters={"userId": user_id, "day": today},
+                        limit=500) or []
+    day_pl, day_losses = 0.0, 0
+    for d in todays:
+        if not d.get("completed"):
+            continue
+        pl = float(d.get("mt5_pl") or 0.0)
+        day_pl += pl
+        if pl < 0:
+            day_losses += 1
+
+    # (c) daily loss counter (Balanced: stop after 2 losing exits)
+    max_losses = int(sr.get("daily_max_losses") or 0)
+    if max_losses and day_losses >= max_losses:
+        return False, "DAILY_MAX_LOSSES", (
+            f"{day_losses} losing exits today (max {max_losses}) - "
+            "no new entries today (guide section 4.2)")
+
+    # (d) the open-risk gate (guide section 4.3) - always on
+    try:
+        acct = bridge_get("/account", timeout=8) or {}
+        equity = float(acct.get("equity") or 0.0)
+    except Exception as exc:
+        return False, "ACCOUNT_CHECK_FAILED", (
+            f"account check could not run ({type(exc).__name__}) - refusing fail-closed")
+    intended = float(sr.get("risk_usd") or 0.0) * \
+        float(signal.get("risk_weight") or sr.get("risk_weight") or 1.0)
+    try:  # match what sizing will actually send (boost aware)
+        _accts = store.list("trading_accounts", filters={"userId": user_id,
+                                                         "is_active": True}, limit=1)
+        _pr = (_accts[0].get("prop_rules") or {}) if _accts else {}
+        _start = float(_pr.get("account_start_balance") or 0)
+        _boost_at = float(sr.get("boost_after_profit_usd") or 0)
+        if _boost_at > 0 and _start > 0 and equity >= _start + _boost_at:
+            intended *= float(sr.get("boost_mult") or 1.5)
+    except Exception:
+        pass
+    open_risk = 0.0
+    for p in positions:
+        try:
+            lots = float(p.get("volume") or 0)
+            pe = float(p.get("price_open") or 0)
+            psl = float(p.get("sl") or 0)
+            pm = _pos_market(p)
+            if lots > 0 and pe > 0 and psl > 0 and pm:
+                open_risk += float(_risk_usd_of(pm, pe, psl, lots) or 0.0)
+        except Exception:
+            pass
+    allowed = min(240.0 - day_pl, equity - 4500.0)
+    if intended <= 0:
+        return True, "", ""
+    if allowed <= 0 or allowed < 0.25 * intended:
+        return False, "OPEN_RISK_GATE", (
+            f"open-risk gate: room {allowed:.2f} USD vs intended {intended:.2f} USD "
+            f"(open risk {open_risk:.2f}, day P&L {day_pl:+.2f}, equity {equity:.2f}) - "
+            "below 25% of the normal size -> SKIP (guide section 4.3)")
+    signal["risk_room_usd"] = round(allowed, 2)   # sizing caps at this
     return True, "", ""
+
 
 
 def _setup_already_sent(store, signal: dict) -> Optional[str]:
@@ -1031,25 +1069,36 @@ def execute_signal(signal: dict, user_id: str) -> None:
             # (risk_pct, calc_lot, broker-truth resize, the 1.35x dollar
             # guard, the min-lot tier) flows from this number.
             if _sr.get("risk_usd"):
-                _risk_usd = float(_sr["risk_usd"])
+                # FINAL BOOK (guide 2026-11-17, sections 4.2 + 5): the
+                # owner's BALANCED preset base ($87.50 phase 1) x the
+                # strategy weight (the signal carries risk_weight: 1.0 core
+                # legs, 0.5 FXFADE/UJ-LTC) x the guide's x1.5 boost once
+                # profit >= $120 - replacing the old halving. The open-risk
+                # gate's room (section 4.3, stashed on the signal) caps it.
+                _risk_usd = float(_sr["risk_usd"]) * float(
+                    signal.get("risk_weight") or _sr.get("risk_weight") or 1.0)
                 try:
-                    from ..risk.strategy_rules import halve_if_in_profit_protect
                     _accts = store.list("trading_accounts",
                                         filters={"userId": user_id,
                                                  "is_active": True}, limit=1)
                     _pr = (_accts[0].get("prop_rules") or {}) if _accts else {}
-                    _halved = halve_if_in_profit_protect(
-                        _risk_usd, float(acct.get("equity") or 0.0),
-                        float(_pr.get("account_start_balance") or 0),
-                        float(_pr.get("profit_target_pct") or 0),
-                        float(_sr.get("risk_halving_at_target_frac") or 0))
-                    if _halved < _risk_usd:
-                        _risk_usd = _halved
-                        _log(f"{market}: equity in the profit-protect zone - "
-                             f"risk halved to {_risk_usd:.2f} (guide 2026-11-02).",
+                    _start = float(_pr.get("account_start_balance") or 0)
+                    _boost_at = float(_sr.get("boost_after_profit_usd") or 0)
+                    _boost_mult = float(_sr.get("boost_mult") or 1.0)
+                    _equity = float(acct.get("equity") or 0.0)
+                    if (_boost_at > 0 and _start > 0 and _boost_mult > 1.0
+                            and _equity >= _start + _boost_at):
+                        _risk_usd *= _boost_mult
+                        _log(f"{market}: profit >= {_boost_at:.2f} - guide "
+                             f"boost x{_boost_mult:g} -> risk {_risk_usd:.2f}.",
                              market)
                 except Exception:
-                    pass   # halving is an optimization, never a blocker
+                    pass   # boost is an optimization, never a blocker
+                _room = signal.get("risk_room_usd")
+                if _room is not None and float(_room) < _risk_usd:
+                    _risk_usd = max(float(_room), 0.0)
+                    _log(f"{market}: open-risk gate capped risk at "
+                         f"{_risk_usd:.2f} (guide section 4.3).", market)
             _bal = float(acct.get("balance") or 0.0)
             if _risk_usd > 0 and _bal > 0:
                 risk_pct = (_risk_usd / _bal) * 100.0

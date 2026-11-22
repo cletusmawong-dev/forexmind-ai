@@ -460,10 +460,13 @@ def test_tpc15_has_no_execution_surface():
 
 
 def test_registered_names_include_the_owner_note_three():
-    # WIPE 3: registry empty - the owner's modules stay on disk UNREGISTERED
+    # FINAL BOOK (2026-11-17 package): exactly the seven registered; the
+    # WIPE-2 modules (TPC-15, MRMS, ...) stay on disk UNREGISTERED
     from app.strategies import OWNER_STRATEGY_IDS, STRATEGY_CLASSES, all_strategies
-    assert OWNER_STRATEGY_IDS == frozenset() and STRATEGY_CLASSES == {}
-    assert set(all_strategies()) == set()
+    assert set(STRATEGY_CLASSES) == set(OWNER_STRATEGY_IDS)
+    assert len(OWNER_STRATEGY_IDS) == 7
+    assert "strategy_tpc15_pullback" not in STRATEGY_CLASSES
+    assert "strategy_mrms_scalper" not in STRATEGY_CLASSES
 
 def test_adapter_sell_candidate_mirror():
     from app.strategies.tpc15.live import TPC15PullbackStrategy

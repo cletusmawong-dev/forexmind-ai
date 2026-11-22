@@ -240,8 +240,11 @@ class TradeManager:
             # deterministic-only management, runs EVERY tick instead of the
             # Universal ladder and the AI (the ladder cut the tested pass
             # rate from ~45% to ~21% - the plan is the strategy's locked rule)
-            if (sig or {}).get("strategy_id") in self._GOLD_LOCKED_IDS:
-                gold = self._gold_locked_manage(user_id, pos, sig)
+            if ((sig or {}).get("management_plan") in self._FINAL_PLANS
+                    or (sig or {}).get("strategy_id") in self._GOLD_LOCKED_IDS):
+                gold = (self._final_locked_manage(user_id, pos, sig)
+                        if (sig or {}).get("management_plan") in self._FINAL_PLANS
+                        else self._gold_locked_manage(user_id, pos, sig))
                 if gold.get("actions"):
                     summary["actions"].extend(gold["actions"])
                 st["last_review"] = now
@@ -292,8 +295,11 @@ class TradeManager:
         #     entry (ONLY ever tightened) and the 240-bar time exit. The
         #     generic TP ladder and position policy MUST NOT touch a
         #     trail-only position: the strategy IS the management plan.
-        if (sig or {}).get("strategy_id") in self._GOLD_LOCKED_IDS:
-            g = self._gold_locked_manage(user_id, pos, sig)
+        if ((sig or {}).get("management_plan") in self._FINAL_PLANS
+                or (sig or {}).get("strategy_id") in self._GOLD_LOCKED_IDS):
+            g = (self._final_locked_manage(user_id, pos, sig)
+                 if (sig or {}).get("management_plan") in self._FINAL_PLANS
+                 else self._gold_locked_manage(user_id, pos, sig))
             out["actions"].extend(g.get("actions", []))
             st["last_review"] = now
             st["last_pl"] = float(pos.get("profit") or 0)
@@ -624,8 +630,13 @@ class TradeManager:
     # extra["max_hold_bars"] (travels on the signal doc) wins when present.
     # GOLDASIA (guide GOLDASIA section 4) shares the locked-plan dispatch but
     # runs its own plan: BE move + 20:45 session clock, no bar-count exit.
-    _GOLD_LOCKED_IDS = ("strategy_gold_ny_pullback", "strategy_gold_ny_orb",
-                        "strategy_gold_asia_range_bo")
+    _GOLD_LOCKED_IDS = ("strategy_gold_ny_pullback", "strategy_gold_ny_orb")  # legacy book (unregistered, inert)
+    # FINAL BOOK locked plans (owner guide 2026-11-17, section 5 item 3):
+    # every one of the seven runs THIS dispatcher instead of the Universal
+    # ladder and the AI. All plan values ride on the signal from the module.
+    _FINAL_PLANS = ("GOLD_CB5_LOCKED", "GOLD_ASIA_BO_LOCKED", "GOLD_TDT_LOCKED",
+                    "GOLD_BOX_LOCKED", "USDJPY_PWB_LOCKED",
+                    "FX_EOD_FADE_LOCKED", "UJ_LTC_LOCKED")
     _GOLD_MAX_HOLD = {"strategy_gold_ny_pullback": 32,
                       "strategy_gold_ny_orb": 24}
 
@@ -788,6 +799,150 @@ class TradeManager:
                                      f"{plan}: BE at +{trig}R -> "
                                      f"entry{'+' if is_buy else '-'}{lock_r}R"):
                     actions.append(f"modify_sl(be {lock_r}R)")
+        out["verdict"] = plan
+        return out
+
+    def _final_locked_manage(self, user_id: str, pos: dict,
+                             sig: Optional[dict]) -> Dict[str, Any]:
+        """FINAL BOOK locked plans (owner guide 2026-11-17, section 3/5):
+        ONE dispatcher for all seven plans, every value read from the
+        signal's candidate extras - the engine never hard-codes plan
+        numbers. Order of authority each tick:
+          1. exit_deadline_utc  - the module's own wall-clock deadline
+             (2nd business day / next business day / next morning / 20:45)
+          2. Friday flatten cap (friday_flatten_utc)
+          3. max_hold_bars      - bar-counted time exit (GOLDTDT 24 x 15M)
+          4. TP backstop        - ONLY when the plan has a real TP
+             (GOLDTDT 3R; the far 20R placeholders are flagged no_fixed_tp)
+          5. trail 1R behind the best price once +trail_start_r (ratchet)
+          6. ONE breakeven move at +be_trigger_r -> entry +/- be_lock_r
+        No partials, no AI, no Universal ladder. R is measured from the
+        FILL (guide section 3): |fill - stop| while the stop is untouched;
+        after any tighten or a restart it falls back to the signal's
+        planned risk distance."""
+        actions: List[Dict[str, Any]] = []
+        out: Dict[str, Any] = {"actions": actions, "closed": False,
+                               "skip_ai": True}
+        plan = str((sig or {}).get("management_plan") or "FINAL_LOCKED")
+        is_buy = str(pos.get("type", "")).upper() == "BUY"
+        sign = 1.0 if is_buy else -1.0
+        price = float(pos.get("price_current") or 0)
+        entry = float(pos.get("price_open") or 0)
+        cur_sl = float(pos.get("sl") or 0)
+        st = self._state.setdefault(int(pos["ticket"]), {})
+        import pandas as _pd
+
+        # R from the fill (see docstring)
+        r = st.get("r_abs")
+        if not r and entry > 0 and cur_sl > 0 and \
+                ((cur_sl < entry) if is_buy else (cur_sl > entry)):
+            r = abs(entry - cur_sl)
+        if not r:
+            r = abs(float((sig or {}).get("risk") or 0)) or None
+        if r:
+            st["r_abs"] = float(r)
+        r = float(r) if r else 0.0
+
+        # best price since entry (trail reference; a restart resets it to
+        # the current price - the ratchet below still only ever tightens)
+        best = st.get("best")
+        best = price if best is None else (max(best, price) if is_buy
+                                           else min(best, price))
+        st["best"] = best
+
+        def _close(reason: str) -> None:
+            res = risk_gate.execute_plan(user_id, pos, {"close_full": True},
+                                         reason=f"{plan}: {reason}")
+            if res.get("executed"):
+                actions.append("close_full")
+                out["closed"] = True
+
+        now_dt = self._now_utc()
+
+        # 1) the module's own wall-clock deadline
+        dl = str((sig or {}).get("exit_deadline_utc") or "")
+        if dl:
+            try:
+                dd = _pd.Timestamp(dl)
+                dd = dd.tz_convert("UTC") if dd.tzinfo is not None \
+                    else dd.tz_localize("UTC")
+                if now_dt >= dd.to_pydatetime():
+                    _close(f"time exit (module deadline {dl})")
+                    return out
+            except Exception:
+                pass
+
+        # 2) Friday flatten cap
+        cap = str((sig or {}).get("friday_flatten_utc")
+                  or (sig or {}).get("session_close_utc") or "20:45")
+        try:
+            ch, cm = (int(x) for x in cap.split(":")[:2])
+        except Exception:
+            ch, cm = 20, 45
+        if now_dt.weekday() == 4 and (now_dt.hour, now_dt.minute) >= (ch, cm):
+            _close(f"Friday {cap} UTC flatten cap")
+            return out
+
+        # 3) bar-counted time exit
+        mh = (sig or {}).get("max_hold_bars")
+        if mh and self.provider is not None:
+            try:
+                market = pos.get("app_market") or pos.get("symbol", "")
+                tfm = {"5M": 5, "15M": 15}.get(
+                    str((sig or {}).get("entry_timeframe") or "15M"), 15)
+                tf = "5M" if tfm == 5 else "15M"
+                df = self.provider.get_candles(market, tf, limit=300)
+                if df is not None and len(df) >= 2:
+                    t0 = _pd.Timestamp((sig or {}).get("mt5_executed_at")
+                                       or (sig or {}).get("entry_time")
+                                       or df.index[-1])
+                    t0 = t0.tz_localize("UTC") if t0.tzinfo is None \
+                        else t0.tz_convert("UTC")
+                    idx = df.index.tz_convert("UTC") if df.index.tzinfo is None \
+                        else df.index
+                    window = df.iloc[max(0, idx.searchsorted(t0) - 1):]
+                    held = max(0, len(window) - 1)
+                    out["held_bars"] = held
+                    if held >= int(mh):
+                        _close(f"time exit ({held} completed {tf} bars >= {mh})")
+                        return out
+            except Exception:
+                pass
+
+        # 4) TP backstop (real TPs only - the 20R placeholders are flagged)
+        tp = (sig or {}).get("tp1")
+        if (sig or {}).get("no_fixed_tp") in (None, False) and tp not in (None, "", 0) \
+                and price > 0 and ((price >= float(tp)) if is_buy else (price <= float(tp))):
+            _close(f"TP {tp} reached (backstop)")
+            return out
+
+        if r > 0 and entry > 0 and price > 0:
+            unreal_r = sign * (price - entry) / r
+            out["unreal_r"] = round(unreal_r, 3)
+
+            # 5) trail 1R behind the best price once +trail_start_r
+            t_start = float((sig or {}).get("trail_start_r") or 0)
+            t_dist = float((sig or {}).get("trail_dist_r") or 0)
+            if t_start > 0 and t_dist > 0 and unreal_r >= t_start:
+                cand = best - sign * t_dist * r
+                if self._uni_tighten(user_id, pos, st, round(cand, 5), is_buy,
+                                     f"{plan}: trail {t_dist}R behind best "
+                                     f"(+{t_start}R armed)"):
+                    actions.append(f"modify_sl(trail {t_dist}R)")
+
+            # 6) ONE breakeven move at +be_trigger_r -> entry +/- be_lock_r
+            trig = float((sig or {}).get("be_trigger_r") or 0)
+            lock_r = float((sig or {}).get("be_lock_r") or 0)
+            if trig > 0 and unreal_r >= trig:
+                target = entry + sign * lock_r * r
+                moved = ((cur_sl >= target - 1e-9) if is_buy
+                         else (0 < cur_sl <= target + 1e-9))
+                if not moved and self._uni_tighten(
+                        user_id, pos, st, round(target, 5), is_buy,
+                        f"{plan}: BE at +{trig}R -> "
+                        f"entry{'+' if is_buy else '-'}{lock_r}R"):
+                    actions.append(f"modify_sl(be {lock_r}R)")
+
         out["verdict"] = plan
         return out
 

@@ -156,24 +156,22 @@ def test_full_volume_exit_completes_and_announces(env, monkeypatch, tmp_path):
 # ===========================================================================
 # 3. per-strategy entry timeframe
 # ===========================================================================
-@pytest.mark.skip(reason="OWNER WIPE 3 (2026-11-11): registry empty - needs a registered strategy; re-enabled when the owner's new strategies land")
 def test_entry_timeframe_patch_validation_and_metadata(env):
     c, store, monkeypatch = env
-    # the scalper declares only 5M - anything else is refused
-    r = c.patch("/api/strategies/strategy_mrms_scalper",
+    # GCB5 declares only 5M - anything else is refused
+    r = c.patch("/api/strategies/strategy_gold_compression_bo_trail_5m",
                 json={"entry_timeframe": "1H"})
     assert r.status_code == 422
-    r = c.patch("/api/strategies/strategy_mrms_scalper",
+    r = c.patch("/api/strategies/strategy_gold_compression_bo_trail_5m",
                 json={"entry_timeframe": "5M"})
     assert r.status_code == 200
     assert r.json()["strategy"]["entry_timeframe"] == "5M"
     r = c.get("/api/strategies")
     rows = {x["id"]: x for x in r.json()["strategies"]}
-    assert rows["strategy_mrms_scalper"]["default_entry_tf"] == "5M"
-    assert rows["strategy_mrms_scalper"]["allowed_entry_tfs"] == ["5M"]
-    assert rows["strategy_pullback_trend"]["default_entry_tf"] == "15M"
+    assert rows["strategy_gold_compression_bo_trail_5m"]["default_entry_tf"] == "5M"
+    assert rows["strategy_gold_compression_bo_trail_5m"]["allowed_entry_tfs"] == ["5M"]
+    assert rows["strategy_gold_box_bo"]["default_entry_tf"] == "15M"
 
-@pytest.mark.skip(reason="OWNER WIPE 3 (2026-11-11): registry empty - needs a registered strategy; re-enabled when the owner's new strategies land")
 def test_scan_fetches_and_threads_the_configured_timeframe(env):
     """The 5M scalper's doc override: a 15M scan fetches a 5M frame and
     hands the strategy the right bars (params entry_tf threaded)."""
@@ -192,7 +190,7 @@ def test_scan_fetches_and_threads_the_configured_timeframe(env):
 
     from app.engine.signal_engine import SignalEngine
     import app.strategies as reg
-    ms = reg.all_strategies()["strategy_mrms_scalper"]
+    ms = reg.all_strategies()["strategy_gold_compression_bo_trail_5m"]
     captured = []
     orig = ms.detect_signal
 
@@ -204,7 +202,7 @@ def test_scan_fetches_and_threads_the_configured_timeframe(env):
     ms.detect_signal = spy
     try:
         eng = SignalEngine(FakeProvider())
-        eng.scan("boss", "EURUSD", "15M")
+        eng.scan("boss", "XAUUSD", "15M")
     finally:
         ms.detect_signal = orig
     assert captured, "the scalper must be scanned"
@@ -212,7 +210,6 @@ def test_scan_fetches_and_threads_the_configured_timeframe(env):
     assert captured[-1]["entry_tf"] == "5M"
     assert captured[-1]["bars"] == 600
 
-@pytest.mark.skip(reason="OWNER WIPE 3 (2026-11-11): registry empty - needs a registered strategy; re-enabled when the owner's new strategies land")
 def test_scan_without_override_keeps_the_scan_timeframe(env):
     c, store, monkeypatch = env
     import pandas as pd
@@ -229,12 +226,12 @@ def test_scan_without_override_keeps_the_scan_timeframe(env):
 
     from app.engine.signal_engine import SignalEngine
     import app.strategies as reg
-    pbt = reg.all_strategies()["strategy_pullback_trend"]   # 15M == scan tf
+    pbt = reg.all_strategies()["strategy_gold_box_bo"]   # 15M == scan tf
     tfs = []
     orig = pbt.detect_signal
     pbt.detect_signal = lambda df, m, tf, **kw: (tfs.append(tf), None)[1]
     try:
-        SignalEngine(FakeProvider()).scan("boss", "EURUSD", "15M")
+        SignalEngine(FakeProvider()).scan("boss", "XAUUSD", "15M")
     finally:
         pbt.detect_signal = orig
     assert tfs == ["15M"]     # no override fetch - the scan tf is used as-is
@@ -330,18 +327,17 @@ def test_personal_account_uses_its_own_limit(env):
 # ===========================================================================
 # 6. per-strategy RECORD-ONLY (research) execution mode
 # ===========================================================================
-@pytest.mark.skip(reason="OWNER WIPE 3 (2026-11-11): registry empty - needs a registered strategy; re-enabled when the owner's new strategies land")
 def test_execution_mode_patch_roundtrip(env):
     c, store, monkeypatch = env
-    r = c.patch("/api/strategies/strategy_mrms_scalper",
+    r = c.patch("/api/strategies/strategy_gold_compression_bo_trail_5m",
                 json={"execution": "record_only"})
     assert r.status_code == 200, r.text
     assert r.json()["strategy"]["execution"] == "record_only"
-    r = c.patch("/api/strategies/strategy_mrms_scalper",
+    r = c.patch("/api/strategies/strategy_gold_compression_bo_trail_5m",
                 json={"execution": None})
     assert r.status_code == 200
     assert r.json()["strategy"]["execution"] is None      # None = live
-    r = c.patch("/api/strategies/strategy_mrms_scalper",
+    r = c.patch("/api/strategies/strategy_gold_compression_bo_trail_5m",
                 json={"execution": "yolo"})
     assert r.status_code == 422
 

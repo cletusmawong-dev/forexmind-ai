@@ -151,15 +151,17 @@ def test_gold_pair_is_xauusd_only():
 # account-level rules (guide section 5) - data, never inside the modules
 # ---------------------------------------------------------------------------
 def test_rule_sets_and_shared_counter():
-    pb, orb = rules_for("strategy_gold_ny_pullback"), rules_for("strategy_gold_ny_orb")
-    for r in (pb, orb):
-        assert r["risk_usd"] == 75.0 and r["max_open_positions"] == 1
-        assert r["max_spread_usd"] == 0.50 and r["daily_soft_stop_usd"] == 150.0
-        assert r["daily_max_losses"] == 2 and r["scan_bars"] >= 10000
-    assert pb["soft_stop_group"] == orb["soft_stop_group"] == "gold_ny"
-    assert set(ids_for_group("gold_ny")) == {"strategy_gold_ny_pullback",
-                                             "strategy_gold_ny_orb"}
+    # the WIPE-2 gold pair is UNREGISTERED (modules stay on disk, unrun):
+    # no risk rules, no group membership - the FINAL BOOK replaced it
+    assert rules_for("strategy_gold_ny_pullback") == {}
+    assert rules_for("strategy_gold_ny_orb") == {}
+    assert ids_for_group("gold_ny") == []
     assert rules_for("strategy_mrms_scalper") == {}     # others untouched
+    # the book's gold entries carry the Balanced numbers (guide section 4.2)
+    from app.strategies import OWNER_STRATEGY_IDS
+    for sid in OWNER_STRATEGY_IDS:
+        r = rules_for(sid)
+        assert r["risk_usd"] == 87.5 and r["daily_max_losses"] == 2, sid
 
 
 def test_halving_math():
@@ -178,29 +180,33 @@ def test_entry_gates(monkeypatch, tmp_path):
     store = LocalStore(path=str(tmp_path / "db.json"))
     store.create("signals", {"signal_id": "SIG-G1", "userId": "u1",
                              "strategy_id": "strategy_gold_ny_pullback"})
-    store.create("signals", {"signal_id": "SIG-F1", "userId": "u1",
-                             "strategy_id": "strategy_mrms_scalper",
-                             "day": today, "completed": True, "mt5_pl": -80.0})
-    sig = {"signal_id": "SIG-G9", "strategy_id": "strategy_gold_ny_pullback"}
-    sr = rules_for("strategy_gold_ny_pullback")
+    f1 = store.create("signals", {"signal_id": "SIG-F1", "userId": "u1",
+                                  "strategy_id": "strategy_mrms_scalper",
+                                  "day": today, "completed": True, "mt5_pl": -80.0})
+    sig = {"signal_id": "SIG-G9", "strategy_id": "strategy_gold_asia_range_bo"}
+    sr = rules_for("strategy_gold_asia_range_bo")     # the registered gold book
 
-    # no positions, tight quote, no completed pair trades today -> pass
+    # no positions (the FXOTHER comment has no doc and no symbol prefix),
+    # tight quote, no completed trades today -> pass
     def bridge_ok(path, timeout=8):
         if "/positions" in path:
             return {"positions": [{"comment": "SIG-FXOTHER"}]}
         if "/quote" in path:
-            return {"bid": 2000.0, "ask": 2000.2}
-        return {}
+            return {"bid": 2650.0, "ask": 2650.2}
+        return {"equity": 5000.0, "balance": 5000.0}
 
     monkeypatch.setattr(X, "bridge_get", bridge_ok)
     ok, code, why = X._strategy_entry_gates(store, "u1", sig, "XAUUSD", sr)
     assert ok, (code, why)
 
-    # (a) one open position of the same strategy -> refuse
+    # (a) one open position on the same SYMBOL (comment -> signal doc ->
+    # market XAUUSD) -> refuse across strategies
     def bridge_pos(path, timeout=8):
         if "/positions" in path:
-            return {"positions": [{"comment": "SIG-G1"}]}
-        return {"bid": 2000.0, "ask": 2000.2}
+            return {"positions": [{"comment": "SIG-G1", "symbol": "XAUUSD.m"}]}
+        if "/quote" in path:
+            return {"bid": 2650.0, "ask": 2650.2}
+        return {"equity": 5000.0, "balance": 5000.0}
 
     monkeypatch.setattr(X, "bridge_get", bridge_pos)
     ok, code, why = X._strategy_entry_gates(store, "u1", sig, "XAUUSD", sr)
@@ -210,7 +216,9 @@ def test_entry_gates(monkeypatch, tmp_path):
     def bridge_spread(path, timeout=8):
         if "/positions" in path:
             return {"positions": []}
-        return {"bid": 2000.0, "ask": 2000.8}
+        if "/quote" in path:
+            return {"bid": 2650.0, "ask": 2650.8}
+        return {"equity": 5000.0, "balance": 5000.0}
 
     monkeypatch.setattr(X, "bridge_get", bridge_spread)
     ok, code, why = X._strategy_entry_gates(store, "u1", sig, "XAUUSD", sr)
@@ -220,7 +228,9 @@ def test_entry_gates(monkeypatch, tmp_path):
     def bridge_dead(path, timeout=8):
         if "/positions" in path:
             return {"positions": []}
-        return {"bid": 0, "ask": 0}
+        if "/quote" in path:
+            return {"bid": 0, "ask": 0}
+        return {"equity": 5000.0, "balance": 5000.0}
 
     monkeypatch.setattr(X, "bridge_get", bridge_dead)
     ok, code, why = X._strategy_entry_gates(store, "u1", sig, "XAUUSD", sr)
@@ -240,21 +250,49 @@ def test_entry_gates(monkeypatch, tmp_path):
     def bridge_flat(path, timeout=8):
         if "/positions" in path:
             return {"positions": []}
-        return {"bid": 2000.0, "ask": 2000.2}
+        if "/quote" in path:
+            return {"bid": 2650.0, "ask": 2650.2}
+        return {"equity": 5000.0, "balance": 5000.0}
 
     monkeypatch.setattr(X, "bridge_get", bridge_flat)
     ok, code, why = X._strategy_entry_gates(store, "u1", sig, "XAUUSD", sr)
     assert not ok and code == "DAILY_MAX_LOSSES", (code, why)
 
-    # (c2) one -160 loss -> under the loss count, over the -$150 P&L wall
+    # (c2) one -160 loss: under the loss count, but the open-risk gate
+    # (guide section 4.3) now owns the P&L room: allowed = min(240 - (-160),
+    # equity - 4500) with the equity floor -> the day's -160 leaves 80 room;
+    # with the account near the $4,500 floor the room collapses -> SKIP
     store.delete("signals", d1["id"])
     store.delete("signals", d2["id"])
+    store.delete("signals", f1["id"])   # else 2 losing exits trip (c) first
     store.create("signals", {"signal_id": "SIG-G4", "userId": "u1",
-                             "strategy_id": "strategy_gold_ny_orb",
+                             "strategy_id": "strategy_gold_asia_range_bo",
                              "day": today, "completed": True,
                              "mt5_pl": -160.0})
+
+    def bridge_floor(path, timeout=8):
+        if "/positions" in path:
+            return {"positions": []}
+        if "/quote" in path:
+            return {"bid": 2650.0, "ask": 2650.2}
+        return {"equity": 4650.0, "balance": 4650.0}
+
+    monkeypatch.setattr(X, "bridge_get", bridge_floor)
     ok, code, why = X._strategy_entry_gates(store, "u1", sig, "XAUUSD", sr)
-    assert not ok and code == "DAILY_SOFT_STOP"
+    # allowed = min(240 - (-160), 4650 - 4500) = min(400, 150) = 150 >= 25%
+    # of 87.5 -> fits; sizing will be capped at the stashed room
+    assert ok and sig["risk_room_usd"] == 150.0, (code, why)
+    # drive the equity to the floor: room 10 < 21.875 -> SKIP
+    def bridge_floor2(path, timeout=8):
+        if "/positions" in path:
+            return {"positions": []}
+        if "/quote" in path:
+            return {"bid": 2650.0, "ask": 2650.2}
+        return {"equity": 4510.0, "balance": 4510.0}
+
+    monkeypatch.setattr(X, "bridge_get", bridge_floor2)
+    ok, code, why = X._strategy_entry_gates(store, "u1", sig, "XAUUSD", sr)
+    assert not ok and code == "OPEN_RISK_GATE", (code, why)
 
 
 # ---------------------------------------------------------------------------
@@ -337,11 +375,11 @@ def test_locked_plan_holds_below_the_time_exit(monkeypatch):
 # ---------------------------------------------------------------------------
 def test_registry_and_paused_docs():
     from app.strategies import OWNER_STRATEGY_IDS, STRATEGY_CLASSES
-    # WIPE 3: unregistered (modules stay on disk, never run)
+    # FINAL BOOK: the seven registered; the WIPE-2 pair stays unregistered
     assert not {"strategy_gold_ny_pullback", "strategy_gold_ny_orb"} & \
         set(STRATEGY_CLASSES)
-    assert OWNER_STRATEGY_IDS == frozenset()
+    assert len(OWNER_STRATEGY_IDS) == 7
     from app.learning.versions import START_PAUSED, lifecycle_of
-    for sid in ("strategy_gold_ny_pullback", "strategy_gold_ny_orb"):
-        assert sid in START_PAUSED            # boots PAUSED (guide section 2)
-        assert lifecycle_of(sid) == "LIVE"    # owner activation = trading
+    assert START_PAUSED == {}                     # owner override on record
+    for sid in OWNER_STRATEGY_IDS:                # all live at registration
+        assert lifecycle_of(sid) == "LIVE"

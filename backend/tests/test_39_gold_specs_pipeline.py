@@ -33,7 +33,7 @@ def test_old_strategies_stay_unregistered():
 
 
 # ------------------------------------------------------- docs ship PAUSED
-def test_boot_creates_owner_three_docs_active(tmp_path, monkeypatch):
+def test_boot_creates_the_owner_book_docs_active(tmp_path, monkeypatch):
     from app.db.store import LocalStore
     from app.learning import versions as vc
     store = LocalStore(str(tmp_path / "db.json"))
@@ -41,8 +41,10 @@ def test_boot_creates_owner_three_docs_active(tmp_path, monkeypatch):
     vc.ensure_strategy_docs()
     from app.strategies import OWNER_STRATEGY_IDS
     docs = {d["id"]: d for d in store.list("strategies", limit=1000)}
-    assert set(docs) == set(OWNER_STRATEGY_IDS) == set()   # WIPE 3
-    for sid in NEW_IDS:
+    assert set(docs) == set(OWNER_STRATEGY_IDS)            # the FINAL BOOK
+    for sid in OWNER_STRATEGY_IDS:                          # all live at boot
+        assert docs[sid].get("status") == "ACTIVE"
+    for sid in NEW_IDS:                                     # wiped ids stay gone
         assert not store.list("strategies", filters={"id": sid})
 
 def test_scan_produces_nothing_while_paused(tmp_path, monkeypatch):
@@ -57,7 +59,10 @@ def test_scan_produces_nothing_while_paused(tmp_path, monkeypatch):
     store = LocalStore(str(tmp_path / "db.json"))
     monkeypatch.setattr(se_mod, "get_store", lambda: store)
     monkeypatch.setattr(vc, "get_store", lambda: store)
-    vc.ensure_strategy_docs()                          # docs PAUSED
+    vc.ensure_strategy_docs()                          # docs ACTIVE (owner order)
+    from app.strategies import OWNER_STRATEGY_IDS as _ids
+    for _sid in _ids:                                  # pause explicitly
+        store.update("strategies", _sid, {"status": "PAUSED"})
 
     idx = pd.date_range(end="2026-10-09T20:00", periods=500, freq="1h", tz="UTC")
     rng = [2400 + (i % 7) for i in range(500)]
@@ -108,7 +113,6 @@ def _fire_frames():
     return h1, m15, h4
 
 
-@pytest.mark.skip(reason="OWNER WIPE 3 (2026-11-11): registry empty - needs a registered strategy; re-enabled when the owner's new strategies land")
 def test_activation_gate_runs_the_registered_strategies(tmp_path, monkeypatch):
     """The doc-status gate machinery: a PAUSED registered strategy never
     scans; an ACTIVE one does."""
@@ -117,13 +121,13 @@ def test_activation_gate_runs_the_registered_strategies(tmp_path, monkeypatch):
     store = LocalStore(str(tmp_path / "db.json"))
     monkeypatch.setattr(vc, "get_store", lambda: store)
     vc.ensure_strategy_docs()
-    store.update("strategies", "strategy_mrms_scalper", {"status": "PAUSED"})
+    store.update("strategies", "strategy_gold_box_bo", {"status": "PAUSED"})
     docs = {d["id"]: d for d in store.list("strategies", limit=1000)}
-    assert docs["strategy_mrms_scalper"]["status"] == "PAUSED"
-    assert docs["strategy_pullback_trend"]["status"] == "ACTIVE"
-    store.update("strategies", "strategy_mrms_scalper", {"status": "ACTIVE"})
+    assert docs["strategy_gold_box_bo"]["status"] == "PAUSED"
+    assert docs["strategy_gold_asia_range_bo"]["status"] == "ACTIVE"
+    store.update("strategies", "strategy_gold_box_bo", {"status": "ACTIVE"})
     docs = {d["id"]: d for d in store.list("strategies", limit=1000)}
-    assert docs["strategy_mrms_scalper"]["status"] == "ACTIVE"
+    assert docs["strategy_gold_box_bo"]["status"] == "ACTIVE"
 def test_strategies_api_lists_the_owner_three():
     from app.state import State
     from app.main import app
@@ -175,7 +179,7 @@ def test_old_strategies_stay_unregistered():
 
 
 # ------------------------------------------------------- docs ship PAUSED
-def test_boot_creates_owner_three_docs_active(tmp_path, monkeypatch):
+def test_boot_creates_the_owner_book_docs_active(tmp_path, monkeypatch):
     from app.db.store import LocalStore
     from app.learning import versions as vc
     store = LocalStore(str(tmp_path / "db.json"))
@@ -183,8 +187,10 @@ def test_boot_creates_owner_three_docs_active(tmp_path, monkeypatch):
     vc.ensure_strategy_docs()
     from app.strategies import OWNER_STRATEGY_IDS
     docs = {d["id"]: d for d in store.list("strategies", limit=1000)}
-    assert set(docs) == set(OWNER_STRATEGY_IDS) == set()   # WIPE 3
-    for sid in NEW_IDS:
+    assert set(docs) == set(OWNER_STRATEGY_IDS)            # the FINAL BOOK
+    for sid in OWNER_STRATEGY_IDS:                          # all live at boot
+        assert docs[sid].get("status") == "ACTIVE"
+    for sid in NEW_IDS:                                     # wiped ids stay gone
         assert not store.list("strategies", filters={"id": sid})
 
 def test_scan_produces_nothing_while_paused(tmp_path, monkeypatch):
@@ -199,7 +205,10 @@ def test_scan_produces_nothing_while_paused(tmp_path, monkeypatch):
     store = LocalStore(str(tmp_path / "db.json"))
     monkeypatch.setattr(se_mod, "get_store", lambda: store)
     monkeypatch.setattr(vc, "get_store", lambda: store)
-    vc.ensure_strategy_docs()                          # docs PAUSED
+    vc.ensure_strategy_docs()                          # docs ACTIVE (owner order)
+    from app.strategies import OWNER_STRATEGY_IDS as _ids
+    for _sid in _ids:                                  # pause explicitly
+        store.update("strategies", _sid, {"status": "PAUSED"})
 
     idx = pd.date_range(end="2026-10-09T20:00", periods=500, freq="1h", tz="UTC")
     rng = [2400 + (i % 7) for i in range(500)]
@@ -250,7 +259,6 @@ def _fire_frames():
     return h1, m15, h4
 
 
-@pytest.mark.skip(reason="OWNER WIPE 3 (2026-11-11): registry empty - needs a registered strategy; re-enabled when the owner's new strategies land")
 def test_activation_gate_runs_the_registered_strategies(tmp_path, monkeypatch):
     """The doc-status gate machinery: a PAUSED registered strategy never
     scans; an ACTIVE one does."""
@@ -259,10 +267,10 @@ def test_activation_gate_runs_the_registered_strategies(tmp_path, monkeypatch):
     store = LocalStore(str(tmp_path / "db.json"))
     monkeypatch.setattr(vc, "get_store", lambda: store)
     vc.ensure_strategy_docs()
-    store.update("strategies", "strategy_mrms_scalper", {"status": "PAUSED"})
+    store.update("strategies", "strategy_gold_box_bo", {"status": "PAUSED"})
     docs = {d["id"]: d for d in store.list("strategies", limit=1000)}
-    assert docs["strategy_mrms_scalper"]["status"] == "PAUSED"
-    assert docs["strategy_pullback_trend"]["status"] == "ACTIVE"
-    store.update("strategies", "strategy_mrms_scalper", {"status": "ACTIVE"})
+    assert docs["strategy_gold_box_bo"]["status"] == "PAUSED"
+    assert docs["strategy_gold_asia_range_bo"]["status"] == "ACTIVE"
+    store.update("strategies", "strategy_gold_box_bo", {"status": "ACTIVE"})
     docs = {d["id"]: d for d in store.list("strategies", limit=1000)}
-    assert docs["strategy_mrms_scalper"]["status"] == "ACTIVE"
+    assert docs["strategy_gold_box_bo"]["status"] == "ACTIVE"

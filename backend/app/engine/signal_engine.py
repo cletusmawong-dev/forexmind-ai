@@ -444,10 +444,17 @@ class SignalEngine:
                         # locked management plans (gold pair guide 2026-11-02)
                         "management_plan", "max_hold_bars",
                         "max_open_positions",
-                        # GOLDASIA locked plan (guide GOLDASIA section 4):
-                        # the engine reads BE + session values from the
-                        # candidate so it never hard-codes different numbers
-                        "be_trigger_r", "be_lock_r", "session_close_utc")},
+                        # GOLDASIA locked plan (guide GOLDASIA section 4)
+                        "be_trigger_r", "be_lock_r", "session_close_utc",
+                        # FINAL BOOK locked plans (guide FINAL 2026-11-17):
+                        # the engine reads every plan value from the
+                        # candidate - never hard-codes its own numbers
+                        "be_lock_r", "trail_start_r", "trail_dist_r",
+                        "exit_deadline_utc", "max_hold_minutes",
+                        "hold_business_days", "no_fixed_tp",
+                        "rr_placeholder", "friday_flatten_utc",
+                        "risk_weight", "max_spread", "max_spread_usd",
+                        "skip_nfp", "probationary", "start_paused")},
             "dna": None,                # Signal DNA snapshot (filled right below)
             "forensics": None,          # filled automatically on completion
             "adaptive": None,           # Adaptive Quality (filled right below)
