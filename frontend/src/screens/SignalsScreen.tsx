@@ -50,7 +50,7 @@ export function SignalsScreen() {
     <div className="anim-fadeUp">
       <header className="mb-4 flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-[30px] font-extrabold leading-[1.1] tracking-[-0.03em]">Signals</h1>
+          <h1 className="app-title">Signals</h1>
           <p className="mt-1 text-[13px] text-[var(--text-muted)]">AI-powered trade ideas with full analysis</p>
         </div>
         <div className="mt-1.5 shrink-0"><DemoTag /></div>
@@ -74,17 +74,17 @@ export function SignalsScreen() {
 
       <div className="no-scrollbar -mx-4 mb-2.5 flex items-center gap-2 overflow-x-auto px-4 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <button onClick={() => setMarket("all")} aria-pressed={market === "all"}
-          className={`tap shrink-0 rounded-full px-4 py-2 text-[12px] font-bold ${market === "all" ? "bg-[#101828] text-white" : "chip-off"}`}>
+          className={`tap shrink-0 rounded-full px-4 py-2 text-[13px] font-semibold ${market === "all" ? "is-selected" : "chip-off"}`}>
           All
         </button>
         {(marketsQ.data?.markets ?? []).map((m) => (
           <button key={m.symbol} onClick={() => setMarket(m.symbol)} aria-pressed={market === m.symbol}
-            className={`tap shrink-0 rounded-full border px-4 py-2 text-[12px] font-bold ${market === m.symbol ? "bg-[#101828] text-white border-transparent" : "chip-off"}`}>
+            className={`tap shrink-0 rounded-full border px-4 py-2 text-[13px] font-semibold ${market === m.symbol ? "is-selected border-transparent" : "chip-off"}`}>
             {m.symbol}
           </button>
         ))}
         <button onClick={() => setFiltersOpen((o) => !o)} aria-expanded={filtersOpen}
-          className={`tap ml-auto flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2 text-[12px] font-bold ${filtersOpen ? "border-transparent bg-[#101828] text-white" : "chip-off"}`}>
+          className={`tap ml-auto flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2 text-[13px] font-semibold ${filtersOpen ? "is-selected border-transparent" : "chip-off"}`}>
           <SlidersHorizontal size={13} /> Filters
         </button>
       </div>
@@ -121,7 +121,7 @@ export function SignalsScreen() {
           sub={filter === "open" ? "No qualifying setup. Capital protected - the agent is watching for real conditions." : "Completed signals appear here with their outcomes."}
         />
       ) : (
-        <div className="space-y-3">
+        <div className="list-enter space-y-3">
           {signals.map((s, i) => (
             <div key={s.id} data-reveal style={{ transitionDelay: `${Math.min(i * 40, 300)}ms` }}>
               <SignalRow signal={s} onClick={() => navigate(`/signals/${s.id}`)} />

@@ -297,7 +297,7 @@ export function ChartsScreen() {
             <span className="text-[var(--text-secondary)]">EMA 21 <span className="num text-[#2563eb]">{lastEma21 ? fmt(lastEma21, lastEma21 >= 1000 ? 2 : 3) : "—"}</span></span>
           </div>
           <button onClick={loadData} aria-label="Refresh chart"
-            className="tap flex h-7 w-7 items-center justify-center rounded-full border border-[var(--glass-border)] bg-white text-[var(--text-secondary)]">
+            className="tap flex h-11 w-11 items-center justify-center rounded-full border border-[var(--glass-border)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]">
             <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
           </button>
         </div>

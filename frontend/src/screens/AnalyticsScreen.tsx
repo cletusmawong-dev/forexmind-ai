@@ -26,7 +26,7 @@ export function AnalyticsScreen() {
     <div className="animate-fadeUp">
       <header className="mb-7 flex items-start justify-between">
         <div>
-          <h1 className="text-[22px] font-semibold tracking-tight">Analytics</h1>
+          <h1 className="app-title">Analytics</h1>
           <p className="mt-1 text-[12.5px] text-txt-low">What the research actually shows.</p>
         </div>
         <DemoTag />

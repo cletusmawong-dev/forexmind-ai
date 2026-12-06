@@ -74,13 +74,8 @@ export function AgentPulse() {
               className="w-full rounded-t-[3px] transition-all duration-500"
               style={{
                 height: `${n === 0 ? 3 : Math.max(8, (n / peak) * 68)}px`,
-                background:
-                  n === 0
-                    ? "rgba(var(--gold-rgb),0.12)"
-                    : i === 23
-                    ? "linear-gradient(to top, var(--c-p2), #35c1a4)"
-                    : "linear-gradient(to top, rgba(var(--gold-rgb),0.45), rgba(var(--goldhi-rgb),0.85))",
-                boxShadow: n > 0 && i === 23 ? "0 0 12px rgba(var(--p-rgb),0.55)" : undefined,
+                background: n === 0 ? "var(--bg-secondary)" : i === 23 ? "var(--accent-green)" : "var(--text-faint)",
+                opacity: n === 0 ? 1 : i === 23 ? 1 : 0.55,
               }}
               title={hourLabel(i)}
             />

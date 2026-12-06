@@ -115,10 +115,8 @@ export function HomeScreen() {
   return (
     <div onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} className="lg:grid lg:grid-cols-12 lg:gap-10">
       {/* pull indicator */}
-      <div className="pointer-events-none fixed left-1/2 z-50 -translate-x-1/2 transition-all duration-300 lg:hidden" style={{ top: pulling > 0 ? 12 : -40, opacity: pulling > 0 ? 1 : 0 }}>
-        <div className="glass-float flex items-center gap-2 rounded-full px-4 py-2 text-[11px] text-[var(--text-secondary)]">
-          {pulling > 55 ? "Release to refresh" : "Pull to refresh"}
-        </div>
+      <div className="ptr lg:hidden" style={{ top: pulling > 0 ? 12 : -48, opacity: pulling > 0 ? 1 : 0, transition: "top 180ms ease, opacity 180ms ease" }}>
+        {pulling > 55 ? "Release to refresh" : "Pull to refresh"}
       </div>
 
       <div className="lg:col-span-7">
@@ -156,68 +154,67 @@ export function HomeScreen() {
 
         {/* active trading account */}
 
-        {/* ---- hero: ANSWER 1 - your account -------------------------------- */}
-        <Glass className="hero-card relative overflow-hidden" pad={false} data-reveal>
-          <div className="relative p-6">
-            <div className="flex items-center justify-between gap-2">
+        {/* ---- hero: account balance on the canvas, not inside a web card ---- */}
+        <section className="balance-block" data-reveal>
+          <div className="flex items-center justify-between gap-2">
+            <div>
               <p className="text-[13px] font-medium text-[var(--text-secondary)]">{greeting()}</p>
-              <Pill tone={statusTone as any}>{acct.trading_status || "STATUS UNAVAILABLE"}</Pill>
+              <h1 className="app-title mt-0.5">Portfolio</h1>
             </div>
-            <AnimatedNumber
-              value={balance}
-              format={(v) => `$${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
-              className="num mt-2.5 block text-[38px] font-extrabold leading-none tracking-[-0.03em] lg:text-[48px]"
-            />
-            <p className="mt-1.5 text-[10px] text-txt-faint">
-              {vpsLive
-                ? `MT5 live equity - ${acct.server || "your VPS terminal"}`
-                : acct.goal_balance != null
-                  ? "Objective account balance"
-                  : "DATA UNAVAILABLE - connect your MT5 bridge"}
-            </p>
+            <Pill tone={statusTone as any}>{acct.trading_status || "STATUS UNAVAILABLE"}</Pill>
+          </div>
+          <AnimatedNumber
+            value={balance}
+            format={(v) => `$${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+            className="balance-figure num"
+          />
+          <p className="mt-2 text-[12px] text-[var(--text-muted)]">
+            {vpsLive
+              ? `MT5 live equity · ${acct.server || "your VPS terminal"}`
+              : acct.goal_balance != null
+                ? "Objective account balance"
+                : "DATA UNAVAILABLE - connect your MT5 bridge"}
+          </p>
 
-            {/* account facts: today / open / drawdown / week - broker truth or honest empty */}
-            <div className="mt-4 grid grid-cols-4 gap-2">
-              <div className="rounded-xl border border-[var(--glass-border-soft)] bg-[var(--bg-secondary)] px-2 py-2.5 text-center">
-                <div className="whitespace-nowrap text-[8px] font-bold uppercase tracking-[0.1em] text-txt-faint">Today P/L</div>
-                <div className={`num mt-1 text-[14px] font-extrabold ${upToday ? "text-pos" : "text-neg"}`}>
-                  {acct.today_pl_usd != null
-                    ? `${acct.today_pl_usd >= 0 ? "+" : ""}$${Math.abs(acct.today_pl_usd).toLocaleString(undefined, { maximumFractionDigits: 2 })}`
-                    : acct.daily_pl_pct != null ? fmtPct(acct.daily_pl_pct) : "-"}
-                </div>
-              </div>
-              <div className="rounded-xl border border-[var(--glass-border-soft)] bg-[var(--bg-secondary)] px-2 py-2.5 text-center">
-                <div className="whitespace-nowrap text-[8px] font-bold uppercase tracking-[0.1em] text-txt-faint">Open P/L</div>
-                <div className={`num mt-1 text-[14px] font-extrabold ${Number(acct.open_pl ?? 0) >= 0 ? "text-pos" : "text-neg"}`}>
-                  {acct.open_pl != null
-                    ? `${acct.open_pl >= 0 ? "+" : "-"}$${Math.abs(acct.open_pl).toLocaleString(undefined, { maximumFractionDigits: 2 })}`
-                    : "-"}
-                </div>
-              </div>
-              <div className="rounded-xl border border-[var(--glass-border-soft)] bg-[var(--bg-secondary)] px-2 py-2.5 text-center">
-                <div className="whitespace-nowrap text-[8px] font-bold uppercase tracking-[0.1em] text-txt-faint">Drawdown</div>
-                <div className="num mt-1 text-[14px] font-extrabold text-neg">
-                  {acct.drawdown_pct != null && acct.drawdown_pct > 0 ? `${acct.drawdown_pct.toFixed(2)}%` : "0.00%"}
-                </div>
-              </div>
-              <div className="rounded-xl border border-[var(--glass-border-soft)] bg-[var(--bg-secondary)] px-2 py-2.5 text-center">
-                <div className="whitespace-nowrap text-[8px] font-bold uppercase tracking-[0.1em] text-txt-faint">Week Trades</div>
-                <div className="num mt-1 text-[14px] font-extrabold">
-                  {acct.week_trades != null ? acct.week_trades : "-"}
-                </div>
-                <div className="text-[8px] text-txt-faint">
-                  {acct.week_wins != null ? `${acct.week_wins} win${acct.week_wins === 1 ? "" : "s"}` : "last 7 days"}
-                </div>
+          <div className="stat-row">
+            <div>
+              <div className="k">Today</div>
+              <div className={`v num ${upToday ? "text-pos" : "text-neg"}`}>
+                {acct.today_pl_usd != null
+                  ? `${acct.today_pl_usd >= 0 ? "+" : ""}$${Math.abs(acct.today_pl_usd).toLocaleString(undefined, { maximumFractionDigits: 2 })}`
+                  : acct.daily_pl_pct != null ? fmtPct(acct.daily_pl_pct) : "-"}
               </div>
             </div>
+            <div>
+              <div className="k">Open</div>
+              <div className={`v num ${Number(acct.open_pl ?? 0) >= 0 ? "text-pos" : "text-neg"}`}>
+                {acct.open_pl != null
+                  ? `${acct.open_pl >= 0 ? "+" : "-"}$${Math.abs(acct.open_pl).toLocaleString(undefined, { maximumFractionDigits: 2 })}`
+                  : "-"}
+              </div>
+            </div>
+            <div>
+              <div className="k">Down</div>
+              <div className="v num text-neg">
+                {acct.drawdown_pct != null && acct.drawdown_pct > 0 ? `${acct.drawdown_pct.toFixed(2)}%` : "0.00%"}
+              </div>
+            </div>
+            <div>
+              <div className="k">Week</div>
+              <div className="v num">{acct.week_trades != null ? acct.week_trades : "-"}</div>
+              <div className="text-[11px] text-[var(--text-faint)]">
+                {acct.week_wins != null ? `${acct.week_wins} win${acct.week_wins === 1 ? "" : "s"}` : "7 days"}
+              </div>
+            </div>
+          </div>
 
             <div className="mt-3 flex flex-wrap items-center gap-2">
               {acct.daily_pl_pct != null && acct.objective_pct != null && (
-                <span className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold"
+                <span className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-semibold"
                       style={{
-                        borderColor: upToday ? "rgba(var(--p-rgb),0.3)" : "rgba(var(--neg-rgb),0.3)",
+                        borderColor: upToday ? "rgba(var(--pos-rgb),0.35)" : "rgba(var(--neg-rgb),0.35)",
                         color: upToday ? "var(--accent-green)" : "var(--accent-red)",
-                        background: upToday ? "rgba(var(--p-rgb),0.08)" : "rgba(var(--neg-rgb),0.08)",
+                        background: upToday ? "rgba(var(--pos-rgb),0.1)" : "rgba(var(--neg-rgb),0.1)",
                       }}>
                   {upToday ? <TrendingUp size={11} /> : <TrendingDown size={11} />}
                   {fmtPct(acct.daily_pl_pct)} / +{acct.objective_pct}% objective
@@ -228,8 +225,7 @@ export function HomeScreen() {
                 {acct.execution_mode === "vps" && (acct.trades_today != null) ? ` - ${acct.trades_today}/${acct.max_per_day ?? "-"} trades today` : ""}
               </span>
             </div>
-          </div>
-        </Glass>
+        </section>
 
         {/* MT5 bridge line (vps mode) */}
         {acct.execution_mode === "vps" && (
@@ -298,8 +294,7 @@ export function HomeScreen() {
         <div className="mt-4 grid grid-cols-4 gap-2">
           {(ov.sessions ?? []).map((s) => (
             <div key={s.name}
-                 className={`glass flex flex-col items-center gap-0.5 px-1 py-2.5 text-center transition-all ${s.active ? "!border-[rgba(var(--p-rgb),0.4)]" : "opacity-60"}`}
-                 style={s.active ? { boxShadow: "0 0 16px rgba(var(--p-rgb),0.25)" } : undefined}>
+                 className={`glass flex min-h-[52px] flex-col items-center justify-center gap-0.5 px-1 py-2 text-center ${s.active ? "!border-[var(--text-primary)]" : "opacity-55"}`}>
               <div className="flex items-center gap-1 text-[10.5px] font-bold tracking-tight">
                 {s.active && <StatusDot tone="green" size={5} pulse />}
                 {s.name}
@@ -310,7 +305,7 @@ export function HomeScreen() {
         </div>
 
         {/* ---- ANSWER 3 - what FOREXMIND finds ------------------------------ */}
-        <SectionHeader className="mt-6" right={<Link to="/charts" className="text-[11.5px] font-semibold text-[#1b69b8] transition hover:text-[var(--accent-cyan)]">Open chart</Link>}>
+        <SectionHeader className="mt-6" right={<Link to="/charts" className="text-[11.5px] font-semibold text-[var(--accent-blue)] transition hover:text-[var(--accent-cyan)]">Open chart</Link>}>
           What FOREXMIND finds
         </SectionHeader>
         <Glass pad={false} className="overflow-hidden !p-1.5" data-reveal>
@@ -344,7 +339,7 @@ export function HomeScreen() {
         </Glass>
 
         {/* ---- ANSWER 4 - compact AI insight (real notes only) --------------- */}
-        <SectionHeader className="mt-6" right={<Link to="/agent" className="text-[11.5px] font-semibold text-[#1b69b8]">Ask the AI</Link>}>
+        <SectionHeader className="mt-6" right={<Link to="/agent" className="text-[11.5px] font-semibold text-[var(--accent-blue)]">Ask the AI</Link>}>
           AI insight
         </SectionHeader>
         {ov.ai ? (
@@ -384,10 +379,10 @@ export function HomeScreen() {
         </div>
 
         {/* ---- active signals -------------------------------------------------- */}
-        <SectionHeader className="mt-8" right={<Link to="/signals" className="text-[11.5px] font-semibold text-[#1b69b8] transition hover:text-[var(--accent-cyan)]">View all</Link>}>
+        <SectionHeader className="mt-8" right={<Link to="/signals" className="text-[11.5px] font-semibold text-[var(--accent-blue)] transition hover:text-[var(--accent-cyan)]">View all</Link>}>
           Active Signals
         </SectionHeader>
-        <div className="space-y-3">
+        <div className="list-enter space-y-3">
           {signals.data && signals.data.signals.filter((s) => !s.extra_signal && !notEnteredSignal(s)).slice(0, 3).length > 0 ? (
             signals.data.signals.filter((s) => !s.extra_signal && !notEnteredSignal(s)).slice(0, 3).map((s, i) => (
               <div key={s.id} className="anim-fadeUp" style={{ animationDelay: `${i * 60}ms` }}>
@@ -459,7 +454,7 @@ export function HomeScreen() {
               <div className="flex items-center gap-2.5">
                 <span
                   className="flex h-9 w-9 items-center justify-center rounded-[13px] border border-[rgba(var(--p-rgb),0.4)]"
-                  style={{ background: "linear-gradient(145deg, rgba(var(--p-rgb),0.3), rgba(var(--p-rgb),0.08))", boxShadow: "0 0 18px rgba(var(--p-rgb),0.35), inset 0 1px 0 rgba(255,255,255,0.2)" }}
+                  style={{ background: "var(--bg-secondary)" }}
                 >
                   <Target size={15} className="text-[var(--c-ink2)]" />
                 </span>

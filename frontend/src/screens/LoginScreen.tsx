@@ -41,61 +41,56 @@ export function LoginScreen({ onAuthed }: { onAuthed: () => void }) {
   };
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center px-6">
-      <div className="ambient" />
-      <div className="noise" />
-      <div className="w-full max-w-[380px] animate-fadeUp">
-        {/* hero */}
-        <div className="mb-10 flex flex-col items-center text-center">
-          <img src={logoMark} alt="ForexMind AI" className="mb-7 h-[72px] w-[72px] rounded-[20px] object-cover"
-               style={{ boxShadow: "0 2px 10px rgba(16,24,40,0.18)" }} />
-          <h1 className="text-[24px] font-extrabold tracking-tight text-[var(--text-primary)]">
-            FOREXMIND <span className="font-black text-[var(--accent-gold)]">AI</span>
-          </h1>
-          <p className="mt-2 text-[12.5px] leading-relaxed text-txt-low">Your personal AI trading research agent.</p>
-        </div>
-
-        <div className="glass p-6">
-          <div className="mb-5 flex rounded-full border border-[rgba(var(--warm-rgb),0.07)] bg-[rgba(var(--warm-rgb),0.035)] p-1">
-            {(["login", "register"] as const).map((m) => (
-              <button
-                key={m}
-                onClick={() => setMode(m)}
-                className={`flex-1 rounded-full py-2 text-[12px] font-medium transition-all duration-300 ${
-                  mode === m ? "bg-[rgba(var(--warm-rgb),0.10)] text-txt-hi shadow-soft" : "text-txt-low"
-                }`}
-              >
-                {m === "login" ? "Sign in" : "Create account"}
-              </button>
-            ))}
-          </div>
-
-          <div className="space-y-3">
-            {mode === "register" && <input className="input" placeholder="Display name" value={name} onChange={(e) => setName(e.target.value)} />}
-            <input className="input" placeholder="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-            <input className="input" placeholder="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
-          </div>
-
-          {mode === "register" && (
-            <div className={`mt-4 rounded-2xl border px-4 py-2.5 text-[11.5px] ${invite ? "border-pos/20 bg-pos/[0.06] text-pos" : "border-warn/20 bg-warn/[0.06] text-warn"}`}>
-              {invite
-                ? "You've been invited - create your account below (signals access; execution stays with the owner)."
-                : "Registration is by invite only - ask the owner for a link."}
-            </div>
-          )}
-          {error && <div className="mt-4 rounded-2xl border border-neg/20 bg-neg/[0.06] px-4 py-2.5 text-[11.5px] text-neg">{error}</div>}
-
-          <button className="btn-primary mt-5 w-full" disabled={busy} onClick={submit}>
-            {busy ? "Connecting..." : mode === "login" ? "Sign in" : "Create account"}
-          </button>
-        </div>
-
-        <p className="mt-8 text-center text-[10px] leading-relaxed text-txt-faint">
-          Research & signals only - ForexMind AI never executes trades.
-          <br />
-          You stay in control of every decision.
+    <div className="login-screen">
+      <div className="mx-auto flex w-full max-w-[420px] flex-1 flex-col">
+        <img src={logoMark} alt="" className="mb-6 h-14 w-14 rounded-[16px] object-cover" />
+        <h1 className="app-title">ForexMind</h1>
+        <p className="mt-2 text-[15px] text-[var(--text-secondary)]">
+          {mode === "login" ? "Sign in to your desk." : "Create your account."}
         </p>
-        <p className="mt-3 font-mono text-[9.5px] uppercase tracking-[0.14em] text-txt-faint">{BUILD_STAMP}</p>
+
+        <div className="seg-track mt-8" role="tablist">
+          {(["login", "register"] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              role="tab"
+              aria-selected={mode === m}
+              onClick={() => setMode(m)}
+              className={`seg-btn ${mode === m ? "seg-btn-active" : ""}`}
+            >
+              {m === "login" ? "Sign in" : "Create account"}
+            </button>
+          ))}
+        </div>
+
+        <div className="mt-5 space-y-3">
+          {mode === "register" && (
+            <input className="input" placeholder="Display name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
+          )}
+          <input className="input" placeholder="Email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <input className="input" placeholder="Password" type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} value={password} onChange={(e) => setPassword(e.target.value)} />
+        </div>
+
+        {mode === "register" && (
+          <div className={`mt-4 rounded-2xl border px-4 py-3 text-[13px] ${invite ? "border-[rgba(var(--pos-rgb),0.35)] bg-[rgba(var(--pos-rgb),0.1)] text-[var(--accent-green)]" : "border-[rgba(var(--amber-rgb),0.35)] bg-[rgba(var(--amber-rgb),0.1)] text-[var(--accent-amber)]"}`}>
+            {invite
+              ? "You've been invited. Create your account below. Execution stays with the owner."
+              : "Registration is by invite only. Ask the owner for a link."}
+          </div>
+        )}
+        {error && (
+          <div className="mt-4 rounded-2xl border border-[rgba(var(--neg-rgb),0.35)] bg-[rgba(var(--neg-rgb),0.1)] px-4 py-3 text-[13px] text-[var(--accent-red)]">{error}</div>
+        )}
+
+        <button className="btn-primary mt-6 w-full" disabled={busy} onClick={submit}>
+          {busy ? "Connecting..." : mode === "login" ? "Sign in" : "Create account"}
+        </button>
+
+        <p className="mt-auto pt-10 text-[12px] leading-relaxed text-[var(--text-muted)]">
+          Research and signals only. ForexMind never places a trade for you.
+        </p>
+        <p className="mt-3 text-[11px] uppercase tracking-[0.12em] text-[var(--text-faint)]">{BUILD_STAMP}</p>
       </div>
     </div>
   );
