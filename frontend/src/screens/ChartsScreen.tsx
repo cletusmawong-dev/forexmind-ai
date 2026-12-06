@@ -14,7 +14,7 @@ import {
   createChart, ColorType, CrosshairMode, LineStyle,
   type IChartApi, type ISeriesApi, type CandlestickData, type IPriceLine,
 } from "lightweight-charts";
-import { Sparkles, ShieldQuestion, RefreshCw } from "lucide-react";
+import { ShieldQuestion, RefreshCw } from "lucide-react";
 import { api, endpoints } from "../lib/api";
 import { Eyebrow, Glass } from "../components/ui";
 
@@ -91,14 +91,28 @@ export function ChartsScreen() {
        follow whichever theme is active (>=4.5:1 everywhere). */
     const _txtRgb = getComputedStyle(document.documentElement)
       .getPropertyValue("--txt-low-rgb").trim() || "122,132,150";
+    const paint = () => {
+      const cs = getComputedStyle(document.documentElement);
+      const text = `rgb(${cs.getPropertyValue("--txt-low-rgb").trim() || _txtRgb})`;
+      const grid = cs.getPropertyValue("--chart-grid").trim() || "#e6e8ee";
+      const line = cs.getPropertyValue("--line").trim() || "#e1e4ea";
+      chart.applyOptions({
+        layout: { textColor: text },
+        grid: { vertLines: { color: grid }, horzLines: { color: grid } },
+        rightPriceScale: { borderColor: line },
+        timeScale: { borderColor: line },
+      });
+    };
     const chart = createChart(boxRef.current, {
-      layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: `rgb(${_txtRgb})`, fontSize: 11 },
-      grid: { vertLines: { color: "#f2f4f7" }, horzLines: { color: "#f2f4f7" } },
+      layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: `rgb(${_txtRgb})`, fontFamily: "Manrope, sans-serif", fontSize: 11 },
+      grid: { vertLines: { color: "#e6e8ee" }, horzLines: { color: "#e6e8ee" } },
       crosshair: { mode: CrosshairMode.Normal },
-      rightPriceScale: { borderColor: "#e7e9ee" },
-      timeScale: { borderColor: "#e7e9ee", timeVisible: true, secondsVisible: false },
+      rightPriceScale: { borderColor: "#e1e4ea" },
+      timeScale: { borderColor: "#e1e4ea", timeVisible: true, secondsVisible: false },
       autoSize: true,
     });
+    paint();
+    window.addEventListener("fm-theme", paint);
     const candleSeries = chart.addCandlestickSeries({
       upColor: UP, downColor: DOWN, borderVisible: false,
       wickUpColor: UP, wickDownColor: DOWN,
@@ -110,7 +124,11 @@ export function ChartsScreen() {
     Object.assign(chartRef, { current: chart });
     candleRef.current = candleSeries; volRef.current = volSeries;
     e9Ref.current = e9; e21Ref.current = e21;
-    return () => { chart.remove(); chartRef.current = null; };
+    return () => {
+      window.removeEventListener("fm-theme", paint);
+      chart.remove();
+      chartRef.current = null;
+    };
   }, []);
 
   const loadData = async () => {
@@ -342,7 +360,7 @@ export function ChartsScreen() {
         </button>
         <Link to={`/agent?symbol=${symbol}&tf=${tf}`}
           className="btn-primary flex items-center justify-center gap-2 !py-3 text-[12px]">
-          <Sparkles size={14} /> Ask AI about this chart
+          Ask about this chart
         </Link>
       </div>
       {whynot && whynot !== "…" && (

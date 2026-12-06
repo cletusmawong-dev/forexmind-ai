@@ -117,7 +117,7 @@ export function SignalDetailScreen() {
       {/* ---- levels ladder ---- */}
       <Glass className="mt-4 !py-1" pad={false}>
         <div className="px-5">
-          <LadderRow label="Entry" value={fmtPrice(s.entry)} tone="text-[#1b69b8]" note={s.entry_zone && s.entry_zone[0] !== s.entry_zone[1] ? `zone ${fmtPrice(s.entry_zone[0])}-${fmtPrice(s.entry_zone[1])}` : undefined} />
+          <LadderRow label="Entry" value={fmtPrice(s.entry)} tone="text-[var(--text-primary)]" note={s.entry_zone && s.entry_zone[0] !== s.entry_zone[1] ? `zone ${fmtPrice(s.entry_zone[0])}-${fmtPrice(s.entry_zone[1])}` : undefined} />
           <Divider />
           <LadderRow label="Stop loss" value={fmtPrice(s.sl)} tone="text-[var(--accent-red)]" note={`risk ${fmtPrice(s.risk)}`} />
           <Divider />

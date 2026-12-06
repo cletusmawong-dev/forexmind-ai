@@ -25,6 +25,7 @@ import { BottomNav } from "./components/BottomNav";
 import { Sidebar } from "./components/Sidebar";
 import { Splash } from "./screens/SplashScreen";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { installTheme } from "./lib/theme";
 
 /** Subtle floating pill that appears only while the backend is unreachable. */
 function ConnBanner() {
@@ -50,11 +51,9 @@ function ConnBanner() {
   }, []);
   if (!down) return null;
   return (
-    <div className="pointer-events-none fixed left-1/2 top-4 z-[60] -translate-x-1/2 animate-fadeUp px-4">
-      <div className="glass-float flex items-center gap-2.5 whitespace-nowrap px-4 py-2.5 text-[11px] font-medium text-warn">
-        <span className="h-1.5 w-1.5 animate-pulseSoft rounded-full bg-warn" />
-        Reconnecting to ForexMind services...
-      </div>
+    <div className="conn-banner pointer-events-none anim-fadeIn">
+      <span className="h-1.5 w-1.5 rounded-full bg-[var(--warn)] anim-pulse" />
+      Reconnecting
     </div>
   );
 }
@@ -72,7 +71,11 @@ export default function App() {
   const location = useLocation();
 
   useEffect(() => {
-    const t = setTimeout(() => setBooted(true), 1500);
+    installTheme();
+  }, []);
+
+  useEffect(() => {
+    const t = setTimeout(() => setBooted(true), 640);
     return () => clearTimeout(t);
   }, []);
 
@@ -129,14 +132,14 @@ export default function App() {
   if (!authed) return <LoginScreen onAuthed={() => setAuthed(true)} />;
 
   return (
-    <div className="min-h-screen">
+    <div className="app-shell min-h-screen">
       <ConnBanner />
       <ErrorBoundary>
         <AppHeader />
-        <div className="mx-auto flex w-full max-w-[1180px]">
+        <div className="app-frame">
           <Sidebar />
-          <main className="min-h-screen min-w-0 flex-1 pb-24 lg:pb-12">
-            <div className="mx-auto w-full max-w-[560px] px-4 pb-4 pt-4 lg:max-w-none lg:px-10 lg:pt-10">
+          <main className="app-main">
+            <div key={location.pathname} className="app-page page-enter">
               <Routes>
                 <Route path="/" element={<HomeScreen />} />
                 <Route path="/signals" element={<SignalsScreen />} />

@@ -48,12 +48,12 @@ export function SignalsScreen() {
 
   return (
     <div className="anim-fadeUp">
-      <header className="mb-4 flex items-start justify-between gap-3">
+      <header className="screen-head">
         <div className="min-w-0">
-          <h1 className="text-[30px] font-extrabold leading-[1.1] tracking-[-0.03em]">Signals</h1>
-          <p className="mt-1 text-[13px] text-[var(--text-muted)]">AI-powered trade ideas with full analysis</p>
+          <h1 className="screen-title">Signals</h1>
+          <p className="screen-sub">Open ideas, levels, and outcomes</p>
         </div>
-        <div className="mt-1.5 shrink-0"><DemoTag /></div>
+        <DemoTag />
       </header>
 
       {/* live settings gates - exactly what the engine enforces on new signals */}
@@ -72,19 +72,19 @@ export function SignalsScreen() {
         </div>
       )}
 
-      <div className="no-scrollbar -mx-4 mb-2.5 flex items-center gap-2 overflow-x-auto px-4 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
         <button onClick={() => setMarket("all")} aria-pressed={market === "all"}
-          className={`tap shrink-0 rounded-full px-4 py-2 text-[12px] font-bold ${market === "all" ? "bg-[#101828] text-white" : "chip-off"}`}>
+          className={`tap shrink-0 min-h-[40px] rounded-full px-4 py-2 text-[13px] font-bold ${market === "all" ? "chip-on" : "chip-off"}`}>
           All
         </button>
         {(marketsQ.data?.markets ?? []).map((m) => (
           <button key={m.symbol} onClick={() => setMarket(m.symbol)} aria-pressed={market === m.symbol}
-            className={`tap shrink-0 rounded-full border px-4 py-2 text-[12px] font-bold ${market === m.symbol ? "bg-[#101828] text-white border-transparent" : "chip-off"}`}>
+            className={`tap shrink-0 min-h-[40px] rounded-full border px-4 py-2 text-[13px] font-bold ${market === m.symbol ? "chip-on border-transparent" : "chip-off"}`}>
             {m.symbol}
           </button>
         ))}
         <button onClick={() => setFiltersOpen((o) => !o)} aria-expanded={filtersOpen}
-          className={`tap ml-auto flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2 text-[12px] font-bold ${filtersOpen ? "border-transparent bg-[#101828] text-white" : "chip-off"}`}>
+          className={`tap ml-auto flex shrink-0 min-h-[40px] items-center gap-1.5 rounded-full border px-3.5 py-2 text-[13px] font-bold ${filtersOpen ? "chip-on border-transparent" : "chip-off"}`}>
           <SlidersHorizontal size={13} /> Filters
         </button>
       </div>

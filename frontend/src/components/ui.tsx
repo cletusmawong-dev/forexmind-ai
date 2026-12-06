@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Brain, ChevronDown, Crown } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import logoMark from "../assets/logo-mark.png";
-import { GraduationCap } from "lucide-react";
 
 /* ================= brand ================= */
 /* ================= TEXT TOKENS (single source, 2026-10-08 audit) =================
@@ -43,10 +42,8 @@ export function Logo({ size = 34, subtitle }: { size?: number; subtitle?: string
     <div className="flex shrink-0 items-center gap-2.5">
       <LogoMark size={size} />
       <div className="whitespace-nowrap leading-tight">
-        <div className="text-[15px] font-extrabold tracking-[0.04em] text-[var(--text-primary)]">
-          FOREXMIND <span className="font-black text-[var(--accent-gold)]">AI</span>
-        </div>
-        {subtitle && <div className="text-[9px] tracking-[0.18em] text-[var(--text-muted)]">{subtitle}</div>}
+        <div className="wordmark">ForexMind</div>
+        {subtitle && <div className="mt-0.5 text-[11px] font-medium text-[var(--text-muted)]">{subtitle}</div>}
       </div>
     </div>
   );
@@ -78,15 +75,14 @@ export function Divider({ className = "" }: { className?: string }) {
   return <div className={`divider ${className}`} />;
 }
 
-export function PageHeader({ title, sub, right, icon, tone = "blue" }: { title: string; sub?: string; right?: React.ReactNode; icon?: React.ReactNode; tone?: "blue" | "cyan" | "violet" }) {
-  const chip = tone === "cyan" ? "icon-chip icon-chip-cyan" : tone === "violet" ? "icon-chip icon-chip-violet" : "icon-chip";
+export function PageHeader({ title, sub, right, icon }: { title: string; sub?: string; right?: React.ReactNode; icon?: React.ReactNode; tone?: "blue" | "cyan" | "violet" }) {
   return (
-    <header className="mb-4 flex items-center justify-between gap-3">
-      <div className="flex min-w-0 items-center gap-2.5">
-        {icon && <span className={`${chip} !h-9 !w-9 !rounded-xl`} aria-hidden="true">{icon}</span>}
+    <header className="screen-head">
+      <div className="flex min-w-0 items-end gap-2.5">
+        {icon && <span className="icon-chip mb-0.5" aria-hidden="true">{icon}</span>}
         <div className="min-w-0">
-          <h1 className="truncate text-[21px] font-bold leading-tight tracking-[-0.02em]">{title}</h1>
-          {sub && <p className="mt-0.5 truncate text-[11.5px] text-[var(--text-muted)]">{sub}</p>}
+          <h1 className="screen-title truncate">{title}</h1>
+          {sub && <p className="screen-sub truncate">{sub}</p>}
         </div>
       </div>
       {right}
@@ -96,8 +92,8 @@ export function PageHeader({ title, sub, right, icon, tone = "blue" }: { title: 
 
 export function SectionHeader({ children, right, className = "" }: { children: React.ReactNode; right?: React.ReactNode; className?: string }) {
   return (
-    <div className={`mb-3 flex items-center justify-between px-1 ${className}`}>
-      <span className="text-[16.5px] font-bold tracking-tight text-[var(--text-primary)]">{children}</span>
+    <div className={`mb-2 flex min-h-[44px] items-center justify-between ${className}`}>
+      <span className="text-[17px] font-bold tracking-[-0.02em] text-[var(--text-primary)]">{children}</span>
       {right}
     </div>
   );
@@ -189,20 +185,15 @@ export function DemoTag() {
   }
   if (live) {
     return (
-      <Pill tone="green" className="!px-3 !py-1.5 whitespace-nowrap">
-        <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent-green)] anim-pulse" style={{ boxShadow: "0 0 8px rgba(var(--p-rgb),0.9)" }} />
-        LIVE<span className="hidden min-[420px]:inline"> - REAL-TIME</span>
+      <Pill tone="green" className="!min-h-[28px] !px-2.5 !py-1 whitespace-nowrap">
+        <span className="h-1.5 w-1.5 rounded-full bg-[var(--pos)]" />
+        Live
       </Pill>
     );
   }
   return (
-    <Pill tone="amber" className="!px-3 !py-1.5 whitespace-nowrap" style={{
-      background: "linear-gradient(115deg, rgba(var(--amber-rgb),0.2), rgba(217,79,184,0.14))",
-      borderColor: "rgba(var(--amber-rgb),0.5)",
-      boxShadow: "0 0 18px rgba(var(--amber-rgb),0.28), inset 0 1px 0 rgba(255,255,255,0.25)",
-    }}>
-      <Crown size={11} className="text-[var(--accent-gold)]" />
-      DEMO - HISTORICAL
+    <Pill tone="amber" className="!min-h-[28px] !px-2.5 !py-1 whitespace-nowrap">
+      Demo
     </Pill>
   );
 }
@@ -247,17 +238,12 @@ export function Chip({ active, onClick, children }: { active: boolean; onClick: 
 /* ================= progress ================= */
 export function ProgressBar({ pct, tone = "blue" }: { pct: number; tone?: "blue" | "green" }) {
   const p = Math.min(100, Math.max(2, pct));
-  const from = tone === "blue" ? "var(--c-p1)" : "#2fd98a";
-  const to = tone === "blue" ? "var(--c-p2)" : "#1fae67";
+  const fill = tone === "green" ? "var(--pos)" : "var(--accent)";
   return (
     <div className="progress-track" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
       <div
-        className="progress-fill transition-[width] duration-700 ease-out"
-        style={{ width: `${p}%`, background: `linear-gradient(to right, ${from}, ${to})`, boxShadow: `0 0 12px ${from}88` }}
-      />
-      <div
-        className="progress-knob transition-[left] duration-700 ease-out"
-        style={{ left: `${p}%`, background: from, boxShadow: `0 0 14px ${from}, 0 0 4px rgba(255,255,255,0.8)` }}
+        className="progress-fill"
+        style={{ width: `${p}%`, background: fill, transition: "width 700ms cubic-bezier(0.2, 0.8, 0.2, 1)" }}
       />
     </div>
   );
@@ -266,9 +252,9 @@ export function ProgressBar({ pct, tone = "blue" }: { pct: number; tone?: "blue"
 /* ================= metric grid ================= */
 export function MetricGrid({ items }: { items: { label: string; value: string; sub?: string; tone?: string }[] }) {
   return (
-    <div className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-[rgba(var(--warm-rgb),0.08)] bg-[rgba(var(--warm-rgb),0.06)] sm:grid-cols-4">
+    <div className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--line)] sm:grid-cols-4">
       {items.map((m, i) => (
-        <div key={i} className="bg-[rgba(10,15,30,0.72)] px-3 py-4 text-center">
+        <div key={i} className="bg-[var(--bg-elevated)] px-3 py-4 text-center">
           <div className="text-[8.5px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">{m.label}</div>
           <div className={`num mt-1.5 text-[16px] font-semibold ${m.tone || "text-[var(--text-primary)]"}`}>{m.value}</div>
           {m.sub && <div className="num mt-0.5 text-[10px] text-[var(--text-muted)]">{m.sub}</div>}
@@ -319,9 +305,12 @@ export function BtnSpinner({ className = "" }: { className?: string }) {
 
 export function Spinner({ label }: { label?: string }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-4 py-20">
-      <div className="h-8 w-8 animate-spin rounded-full border-[2.5px] border-[rgba(var(--warm-rgb),0.09)] border-t-[var(--accent-blue)]" />
-      {label && <span className="text-[12px] text-[var(--text-secondary)]">{label}</span>}
+    <div className="skeleton" role="status" aria-live="polite" aria-busy="true">
+      <div className="sk sk-hero" />
+      <div className="sk sk-row" />
+      <div className="sk sk-row" />
+      <div className="sk sk-short" />
+      <span className="sr-only">{label || "Loading"}</span>
     </div>
   );
 }
