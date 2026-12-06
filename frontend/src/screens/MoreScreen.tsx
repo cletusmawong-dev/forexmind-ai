@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
-import { BarChart3, Bell, BookOpen, ChevronRight, FlaskConical, Layers, LayoutGrid, LogOut, Newspaper, Settings as SettingsIcon, ShieldCheck, Zap , Network } from "lucide-react";
-import { Eyebrow, Glass } from "../components/ui";
+import { BarChart3, Bell, BookOpen, ChevronRight, FlaskConical, Layers, LogOut, Newspaper, Settings as SettingsIcon, ShieldCheck, Zap , Network } from "lucide-react";
+import { Glass } from "../components/ui";
 import { Logo } from "../components/Logo";
 
 const ITEMS = [
@@ -19,19 +19,16 @@ const ITEMS = [
 export function MoreScreen() {
   return (
     <div className="animate-fadeUp">
-      <header className="mb-7 flex items-start justify-between">
-        <div className="flex items-center gap-3.5">
-          <span className="icon-chip" aria-hidden="true"><LayoutGrid size={20} /></span>
-          <div>
-            <h1 className="text-[22px] font-semibold tracking-tight">More</h1>
-            <p className="mt-1 text-[12.5px] text-txt-low">Everything in FOREXMIND.</p>
-          </div>
+      <header className="screen-head">
+        <div>
+          <h1 className="screen-title">More</h1>
+          <p className="screen-sub">Journal, research, alerts, and settings</p>
         </div>
       </header>
       <Glass pad={false} className="overflow-hidden">
         {ITEMS.map(({ to, label, desc, icon: Icon }, i) => (
           <Link key={to} to={to}
-                 className={`flex items-center gap-3.5 px-4 py-3.5 active:bg-[rgba(var(--p-rgb),0.06)] ${i ? "border-t border-[rgba(var(--warm-rgb),0.06)]" : ""}`}>
+                 className={`list-row active:bg-[var(--accent-soft)] ${i ? "" : ""}`}>
             <span className="icon-chip shrink-0" aria-hidden="true"><Icon size={17} /></span>
             <span className="min-w-0 flex-1">
               <span className="block text-[13px] font-semibold text-txt-hi">{label}</span>
@@ -50,8 +47,8 @@ export function MoreScreen() {
       >
         <LogOut size={15} /> Log out
       </button>
-      <p className="mt-8 pb-4 text-center text-[10px] text-txt-faint">
-        <Logo /> FOREXMIND AI - Trade - Learn - Grow
+      <p className="mt-8 flex justify-center pb-4 text-[12px] text-[var(--text-faint)]">
+        <Logo subtitle="Trade · Learn · Grow" />
       </p>
     </div>
   );

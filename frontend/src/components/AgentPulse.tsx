@@ -56,9 +56,9 @@ export function AgentPulse() {
         <span
           className="flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[9px] font-bold uppercase tracking-[0.12em]"
           style={{
-            borderColor: live ? "rgba(var(--p-rgb),0.35)" : "rgba(var(--amber-rgb),0.35)",
-            color: live ? "var(--accent-green)" : "var(--accent-amber)",
-            background: live ? "rgba(var(--p-rgb),0.08)" : "rgba(var(--amber-rgb),0.08)",
+            borderColor: live ? "rgba(var(--pos-rgb),0.35)" : "rgba(var(--amber-rgb),0.4)",
+            color: live ? "var(--pos)" : "var(--warn)",
+            background: live ? "rgba(var(--pos-rgb),0.1)" : "rgba(var(--amber-rgb),0.1)",
           }}
         >
           <span className={`h-1.5 w-1.5 rounded-full ${live ? "bg-[var(--accent-green)] anim-pulse" : "bg-[var(--accent-amber)]"}`} />
@@ -74,13 +74,8 @@ export function AgentPulse() {
               className="w-full rounded-t-[3px] transition-all duration-500"
               style={{
                 height: `${n === 0 ? 3 : Math.max(8, (n / peak) * 68)}px`,
-                background:
-                  n === 0
-                    ? "rgba(var(--gold-rgb),0.12)"
-                    : i === 23
-                    ? "linear-gradient(to top, var(--c-p2), #35c1a4)"
-                    : "linear-gradient(to top, rgba(var(--gold-rgb),0.45), rgba(var(--goldhi-rgb),0.85))",
-                boxShadow: n > 0 && i === 23 ? "0 0 12px rgba(var(--p-rgb),0.55)" : undefined,
+                background: n === 0 ? "var(--bg-secondary)" : "var(--pos)",
+                opacity: n === 0 ? 1 : 0.45 + 0.55 * (n / peak),
               }}
               title={hourLabel(i)}
             />

@@ -1,17 +1,13 @@
 /**
- * AppHeader - compact mobile top bar (approved reference 2026-10-26).
- * Gold FOREXMIND AI lockup left; live account switcher, notifications
- * and profile right. Desktop keeps the Sidebar - this bar is mobile-only.
- * All data comes from real endpoints (AccountSwitcher polls /api/accounts,
- * profile initial from /api/me). No fake badges.
+ * Compact native top bar. Account, alerts and profile stay wired to the
+ * same endpoints. Desktop uses the sidebar instead.
  */
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { Bell, UserRound } from "lucide-react";
-import { Logo } from "./ui";
+import { LogoMark } from "./ui";
 import { AccountSwitcher } from "./AccountSwitcher";
-import { api } from "../lib/api";
-import { endpoints } from "../lib/api";
+import { api, endpoints } from "../lib/api";
 import { usePolling } from "../lib/usePolling";
 
 function useMeInitial() {
@@ -23,10 +19,10 @@ function useMeInitial() {
       .then((me) => {
         if (dead) return;
         const src = me?.name || me?.full_name || me?.email || "";
-        const initial = String(src).trim().charAt(0).toUpperCase() || "F";
+        const initial = String(src).trim().charAt(0).toUpperCase() || "";
         setState({ initial, loaded: true });
       })
-      .catch(() => { if (!dead) setState({ initial: "F", loaded: true }); });
+      .catch(() => { if (!dead) setState({ initial: "", loaded: true }); });
     return () => { dead = true; };
   }, []);
   return state;
@@ -41,30 +37,27 @@ export function AppHeader() {
   const onMore = location.pathname.startsWith("/more") || location.pathname.startsWith("/settings");
 
   return (
-    <header
-      className="hairline-b sticky top-0 z-[70] bg-[var(--bg-primary)]/95 backdrop-blur-sm lg:hidden"
-      style={{ paddingTop: "max(env(safe-area-inset-top, 0px), 10px)" }}
-    >
-      <div className="mx-auto flex h-[52px] w-full max-w-[560px] items-center justify-between gap-2 px-4 pb-2.5">
-        <Link to="/" aria-label="ForexMind AI home" className="flex min-w-0 items-center">
-          <Logo size={30} />
+    <header className="topbar lg:hidden">
+      <div className="topbar-row">
+        <Link to="/" aria-label="ForexMind home" className="flex min-w-0 items-center gap-2">
+          <LogoMark size={28} />
+          <span className="wordmark hidden min-[400px]:inline">ForexMind</span>
         </Link>
 
-        <div className="flex min-w-0 items-center gap-1.5">
-          <div className="min-w-0 [&_button]:!py-2 [&_.relative]:max-w-[130px]">
+        <div className="flex min-w-0 items-center gap-0.5">
+          <div className="min-w-0 max-w-[128px]">
             <AccountSwitcher />
           </div>
 
           <Link
             to="/notifications"
             aria-label="Notifications"
-            className={`tap relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border ${
-              onNotifications ? "border-transparent bg-[rgb(var(--p-rgb))] text-white" : "border-[var(--glass-border)] bg-white text-[var(--text-secondary)]"
-            }`}
+            aria-current={onNotifications ? "page" : undefined}
+            className={`icon-btn relative ${onNotifications ? "is-on" : ""}`}
           >
-            <Bell size={16} strokeWidth={onNotifications ? 2.2 : 1.8} />
+            <Bell size={20} strokeWidth={1.8} />
             {unread > 0 && (
-              <span className="absolute -right-1 -top-1 flex h-[15px] min-w-[15px] items-center justify-center rounded-full border-[1.5px] border-white bg-[var(--accent-red)] px-0.5 text-[8px] font-bold text-white">
+              <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--neg)] px-1 text-[9px] font-bold text-[#1a0508]">
                 {unread > 99 ? "99+" : unread}
               </span>
             )}
@@ -73,13 +66,10 @@ export function AppHeader() {
           <Link
             to="/more"
             aria-label="Profile and settings"
-            className={`tap flex h-9 w-9 shrink-0 items-center justify-center rounded-full border text-[12px] font-bold ${
-              onMore
-                ? "border-transparent bg-[rgb(var(--p-rgb))] text-white"
-                : "border-[var(--glass-border)] bg-white text-[var(--text-secondary)]"
-            }`}
+            aria-current={onMore ? "page" : undefined}
+            className={`icon-btn text-[14px] font-bold ${onMore ? "is-on" : ""}`}
           >
-            {me.loaded && me.initial !== "F" ? me.initial : <UserRound size={15} strokeWidth={1.9} />}
+            {me.loaded && me.initial ? me.initial : <UserRound size={18} strokeWidth={1.8} />}
           </Link>
         </div>
       </div>

@@ -41,29 +41,24 @@ export function LoginScreen({ onAuthed }: { onAuthed: () => void }) {
   };
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center px-6">
-      <div className="ambient" />
-      <div className="noise" />
-      <div className="w-full max-w-[380px] animate-fadeUp">
-        {/* hero */}
-        <div className="mb-10 flex flex-col items-center text-center">
-          <img src={logoMark} alt="ForexMind AI" className="mb-7 h-[72px] w-[72px] rounded-[20px] object-cover"
-               style={{ boxShadow: "0 2px 10px rgba(16,24,40,0.18)" }} />
-          <h1 className="text-[24px] font-extrabold tracking-tight text-[var(--text-primary)]">
-            FOREXMIND <span className="font-black text-[var(--accent-gold)]">AI</span>
-          </h1>
-          <p className="mt-2 text-[12.5px] leading-relaxed text-txt-low">Your personal AI trading research agent.</p>
+    <div className="flex min-h-screen items-center justify-center px-5" style={{ paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)" }}>
+      <div className="w-full max-w-[400px] page-enter">
+        <div className="mb-8 flex flex-col items-center text-center">
+          <img src={logoMark} alt="" className="mb-5 h-16 w-16 rounded-[18px] object-cover" />
+          <h1 className="screen-title">ForexMind</h1>
+          <p className="screen-sub">Research, signals, and your account.</p>
         </div>
 
-        <div className="glass p-6">
-          <div className="mb-5 flex rounded-full border border-[rgba(var(--warm-rgb),0.07)] bg-[rgba(var(--warm-rgb),0.035)] p-1">
+        <div className="glass p-4">
+          <div className="seg-track mb-4" role="tablist">
             {(["login", "register"] as const).map((m) => (
               <button
                 key={m}
+                type="button"
+                role="tab"
+                aria-selected={mode === m}
                 onClick={() => setMode(m)}
-                className={`flex-1 rounded-full py-2 text-[12px] font-medium transition-all duration-300 ${
-                  mode === m ? "bg-[rgba(var(--warm-rgb),0.10)] text-txt-hi shadow-soft" : "text-txt-low"
-                }`}
+                className={`seg-btn ${mode === m ? "seg-btn-active" : ""}`}
               >
                 {m === "login" ? "Sign in" : "Create account"}
               </button>
@@ -90,10 +85,8 @@ export function LoginScreen({ onAuthed }: { onAuthed: () => void }) {
           </button>
         </div>
 
-        <p className="mt-8 text-center text-[10px] leading-relaxed text-txt-faint">
-          Research & signals only - ForexMind AI never executes trades.
-          <br />
-          You stay in control of every decision.
+        <p className="mt-8 text-center text-[12px] leading-relaxed text-[var(--text-faint)]">
+          Research and signals. You stay in control of every decision.
         </p>
         <p className="mt-3 font-mono text-[9.5px] uppercase tracking-[0.14em] text-txt-faint">{BUILD_STAMP}</p>
       </div>

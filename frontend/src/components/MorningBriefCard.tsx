@@ -32,7 +32,7 @@ export function MorningBriefCard() {
     <Glass pad={false} className="!p-5">
       <div className="flex items-center justify-between">
         <span className="flex items-center gap-2 text-[13.5px] font-bold text-[var(--text-primary)]">
-          <Newspaper size={14} className="text-[#1b69b8]" /> Morning Brief
+          <Newspaper size={14} /> Morning brief
         </span>
         <StatusDot tone="blue" size={6} pulse={false} />
       </div>

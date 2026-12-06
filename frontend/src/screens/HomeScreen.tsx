@@ -123,6 +123,13 @@ export function HomeScreen() {
 
       <div className="lg:col-span-7">
         {/* header - mobile version lives in AppHeader (compact, no duplicate brand) */}
+        <header className="screen-head lg:hidden">
+          <div>
+            <h1 className="screen-title">{greeting()}</h1>
+            <p className="screen-sub">Balance, signals, and the session</p>
+          </div>
+          <DemoTag />
+        </header>
         <header className="page-head mb-4 hidden items-center justify-between gap-2 lg:flex">
           <div className="relative flex min-w-0 items-center gap-2">
             <div className="sm:block">
@@ -158,15 +165,15 @@ export function HomeScreen() {
 
         {/* ---- hero: ANSWER 1 - your account -------------------------------- */}
         <Glass className="hero-card relative overflow-hidden" pad={false} data-reveal>
-          <div className="relative p-6">
+          <div className="relative p-5">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-[13px] font-medium text-[var(--text-secondary)]">{greeting()}</p>
+              <p className="text-[13px] font-semibold text-[var(--text-secondary)]">Equity</p>
               <Pill tone={statusTone as any}>{acct.trading_status || "STATUS UNAVAILABLE"}</Pill>
             </div>
             <AnimatedNumber
               value={balance}
               format={(v) => `$${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
-              className="num mt-2.5 block text-[38px] font-extrabold leading-none tracking-[-0.03em] lg:text-[48px]"
+              className="balance num"
             />
             <p className="mt-1.5 text-[10px] text-txt-faint">
               {vpsLive
@@ -177,37 +184,37 @@ export function HomeScreen() {
             </p>
 
             {/* account facts: today / open / drawdown / week - broker truth or honest empty */}
-            <div className="mt-4 grid grid-cols-4 gap-2">
-              <div className="rounded-xl border border-[var(--glass-border-soft)] bg-[var(--bg-secondary)] px-2 py-2.5 text-center">
-                <div className="whitespace-nowrap text-[8px] font-bold uppercase tracking-[0.1em] text-txt-faint">Today P/L</div>
-                <div className={`num mt-1 text-[14px] font-extrabold ${upToday ? "text-pos" : "text-neg"}`}>
+            <div className="stat-strip">
+              <div>
+                <span className="stat-label">Today</span>
+                <span className={`stat-value num ${upToday ? "text-pos" : "text-neg"}`}>
                   {acct.today_pl_usd != null
                     ? `${acct.today_pl_usd >= 0 ? "+" : ""}$${Math.abs(acct.today_pl_usd).toLocaleString(undefined, { maximumFractionDigits: 2 })}`
                     : acct.daily_pl_pct != null ? fmtPct(acct.daily_pl_pct) : "-"}
-                </div>
+                </span>
               </div>
-              <div className="rounded-xl border border-[var(--glass-border-soft)] bg-[var(--bg-secondary)] px-2 py-2.5 text-center">
-                <div className="whitespace-nowrap text-[8px] font-bold uppercase tracking-[0.1em] text-txt-faint">Open P/L</div>
-                <div className={`num mt-1 text-[14px] font-extrabold ${Number(acct.open_pl ?? 0) >= 0 ? "text-pos" : "text-neg"}`}>
+              <div>
+                <span className="stat-label">Open</span>
+                <span className={`stat-value num ${Number(acct.open_pl ?? 0) >= 0 ? "text-pos" : "text-neg"}`}>
                   {acct.open_pl != null
                     ? `${acct.open_pl >= 0 ? "+" : "-"}$${Math.abs(acct.open_pl).toLocaleString(undefined, { maximumFractionDigits: 2 })}`
                     : "-"}
-                </div>
+                </span>
               </div>
-              <div className="rounded-xl border border-[var(--glass-border-soft)] bg-[var(--bg-secondary)] px-2 py-2.5 text-center">
-                <div className="whitespace-nowrap text-[8px] font-bold uppercase tracking-[0.1em] text-txt-faint">Drawdown</div>
-                <div className="num mt-1 text-[14px] font-extrabold text-neg">
+              <div>
+                <span className="stat-label">Drawdown</span>
+                <span className="stat-value num text-neg">
                   {acct.drawdown_pct != null && acct.drawdown_pct > 0 ? `${acct.drawdown_pct.toFixed(2)}%` : "0.00%"}
-                </div>
+                </span>
               </div>
-              <div className="rounded-xl border border-[var(--glass-border-soft)] bg-[var(--bg-secondary)] px-2 py-2.5 text-center">
-                <div className="whitespace-nowrap text-[8px] font-bold uppercase tracking-[0.1em] text-txt-faint">Week Trades</div>
-                <div className="num mt-1 text-[14px] font-extrabold">
+              <div>
+                <span className="stat-label">Week</span>
+                <span className="stat-value num">
                   {acct.week_trades != null ? acct.week_trades : "-"}
-                </div>
-                <div className="text-[8px] text-txt-faint">
-                  {acct.week_wins != null ? `${acct.week_wins} win${acct.week_wins === 1 ? "" : "s"}` : "last 7 days"}
-                </div>
+                </span>
+                <span className="mt-0.5 block text-[10px] font-medium text-[var(--text-faint)]">
+                  {acct.week_wins != null ? `${acct.week_wins} win${acct.week_wins === 1 ? "" : "s"}` : "7 days"}
+                </span>
               </div>
             </div>
 
@@ -215,9 +222,9 @@ export function HomeScreen() {
               {acct.daily_pl_pct != null && acct.objective_pct != null && (
                 <span className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold"
                       style={{
-                        borderColor: upToday ? "rgba(var(--p-rgb),0.3)" : "rgba(var(--neg-rgb),0.3)",
-                        color: upToday ? "var(--accent-green)" : "var(--accent-red)",
-                        background: upToday ? "rgba(var(--p-rgb),0.08)" : "rgba(var(--neg-rgb),0.08)",
+                        borderColor: upToday ? "rgba(var(--pos-rgb),0.35)" : "rgba(var(--neg-rgb),0.35)",
+                        color: upToday ? "var(--pos)" : "var(--neg)",
+                        background: upToday ? "rgba(var(--pos-rgb),0.1)" : "rgba(var(--neg-rgb),0.1)",
                       }}>
                   {upToday ? <TrendingUp size={11} /> : <TrendingDown size={11} />}
                   {fmtPct(acct.daily_pl_pct)} / +{acct.objective_pct}% objective
@@ -298,8 +305,7 @@ export function HomeScreen() {
         <div className="mt-4 grid grid-cols-4 gap-2">
           {(ov.sessions ?? []).map((s) => (
             <div key={s.name}
-                 className={`glass flex flex-col items-center gap-0.5 px-1 py-2.5 text-center transition-all ${s.active ? "!border-[rgba(var(--p-rgb),0.4)]" : "opacity-60"}`}
-                 style={s.active ? { boxShadow: "0 0 16px rgba(var(--p-rgb),0.25)" } : undefined}>
+                 className={`glass flex min-h-[64px] flex-col items-center justify-center gap-0.5 px-1 py-2 text-center ${s.active ? "!border-[var(--accent)]" : ""}`}>
               <div className="flex items-center gap-1 text-[10.5px] font-bold tracking-tight">
                 {s.active && <StatusDot tone="green" size={5} pulse />}
                 {s.name}
@@ -310,7 +316,7 @@ export function HomeScreen() {
         </div>
 
         {/* ---- ANSWER 3 - what FOREXMIND finds ------------------------------ */}
-        <SectionHeader className="mt-6" right={<Link to="/charts" className="text-[11.5px] font-semibold text-[#1b69b8] transition hover:text-[var(--accent-cyan)]">Open chart</Link>}>
+        <SectionHeader className="mt-6" right={<Link to="/charts" className="app-link">Open chart</Link>}>
           What FOREXMIND finds
         </SectionHeader>
         <Glass pad={false} className="overflow-hidden !p-1.5" data-reveal>
@@ -344,7 +350,7 @@ export function HomeScreen() {
         </Glass>
 
         {/* ---- ANSWER 4 - compact AI insight (real notes only) --------------- */}
-        <SectionHeader className="mt-6" right={<Link to="/agent" className="text-[11.5px] font-semibold text-[#1b69b8]">Ask the AI</Link>}>
+        <SectionHeader className="mt-6" right={<Link to="/agent" className="app-link">View</Link>}>
           AI insight
         </SectionHeader>
         {ov.ai ? (
@@ -371,8 +377,8 @@ export function HomeScreen() {
              ["/community", "Community", Users]] as const).map(
             ([to, label, Icon]) => (
               <Link key={to} to={to}
-                className="glass tap flex flex-col items-center gap-1.5 px-1 py-3 text-[9.5px] font-medium text-txt-mid transition-all hover:!border-[rgba(var(--p-rgb),0.4)]">
-                <Icon size={16} className="text-[var(--text-secondary)]" />
+                className="glass tap flex min-h-[68px] flex-col items-center justify-center gap-1.5 px-1 py-2 text-[11px] font-semibold text-[var(--text-secondary)]">
+                <Icon size={18} strokeWidth={1.8} className="text-[var(--text-primary)]" />
                 {label}
               </Link>
             ))}
@@ -384,7 +390,7 @@ export function HomeScreen() {
         </div>
 
         {/* ---- active signals -------------------------------------------------- */}
-        <SectionHeader className="mt-8" right={<Link to="/signals" className="text-[11.5px] font-semibold text-[#1b69b8] transition hover:text-[var(--accent-cyan)]">View all</Link>}>
+        <SectionHeader className="mt-8" right={<Link to="/signals" className="app-link">View all</Link>}>
           Active Signals
         </SectionHeader>
         <div className="space-y-3">
@@ -457,10 +463,7 @@ export function HomeScreen() {
           <Glass level={2} className="mt-6" pad={false} data-reveal>
             <div className="flex items-center justify-between px-5 pb-4 pt-5">
               <div className="flex items-center gap-2.5">
-                <span
-                  className="flex h-9 w-9 items-center justify-center rounded-[13px] border border-[rgba(var(--p-rgb),0.4)]"
-                  style={{ background: "linear-gradient(145deg, rgba(var(--p-rgb),0.3), rgba(var(--p-rgb),0.08))", boxShadow: "0 0 18px rgba(var(--p-rgb),0.35), inset 0 1px 0 rgba(255,255,255,0.2)" }}
-                >
+                <span className="icon-chip">
                   <Target size={15} className="text-[var(--c-ink2)]" />
                 </span>
                 <span className="text-[13.5px] font-semibold">Today's Goal</span>

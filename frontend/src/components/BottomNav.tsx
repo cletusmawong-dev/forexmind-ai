@@ -1,13 +1,10 @@
 import { NavLink } from "react-router-dom";
-import { Activity, Bot, Briefcase, CandlestickChart, Home, LayoutGrid, Radar, Users } from "lucide-react";
+import { Bot, Briefcase, CandlestickChart, Home, LayoutGrid, Radio, Users } from "lucide-react";
 
-// Approved reference 2026-10-26: solid white bar, hairline top border,
-// blue active state, all seven destinations visible on narrow screens.
-// Icons stay labeled; on very narrow (<360px) labels hide via CSS below.
 const tabs = [
   { to: "/", label: "Home", icon: Home },
   { to: "/charts", label: "Charts", icon: CandlestickChart },
-  { to: "/signals", label: "Signals", icon: Radar },
+  { to: "/signals", label: "Signals", icon: Radio },
   { to: "/positions", label: "Positions", icon: Briefcase },
   { to: "/agent", label: "AI", icon: Bot },
   { to: "/community", label: "Community", icon: Users },
@@ -16,35 +13,17 @@ const tabs = [
 
 export function BottomNav() {
   return (
-    <nav
-      className="fixed inset-x-0 bottom-0 z-[80] border-t border-[var(--glass-border)] bg-white lg:hidden"
-      style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
-      aria-label="Primary"
-    >
-      <div className="mx-auto flex w-full max-w-[560px] items-stretch justify-between px-1">
-        {tabs.map(({ to, label, icon: Icon }) => (
-          <NavLink
-            key={to}
-            to={to}
-            end={to === "/"}
-            className={({ isActive }) =>
-              `tap mx-0.5 my-[5px] flex min-w-0 flex-1 flex-col items-center justify-center gap-[2px] rounded-2xl py-[6px] ${
-                isActive ? "bg-[rgba(var(--p-rgb),0.10)] text-[var(--accent-blue)]" : "text-[var(--text-faint)]"
-              }`
-            }
-            aria-label={label}
-          >
-            {({ isActive }) => (
-              <>
-                <Icon size={20} strokeWidth={isActive ? 2.2 : 1.7} />
-                <span className="max-w-full whitespace-nowrap px-0.25 text-[8px] font-semibold tracking-[-0.01em]">
-                  {label}
-                </span>
-              </>
-            )}
-          </NavLink>
-        ))}
-      </div>
+    <nav className="tabbar lg:hidden" aria-label="Primary">
+      {tabs.map(({ to, label, icon: Icon }) => (
+        <NavLink key={to} to={to} end={to === "/"} aria-label={label}>
+          {({ isActive }) => (
+            <>
+              <Icon size={22} strokeWidth={isActive ? 2.2 : 1.75} />
+              <span>{label}</span>
+            </>
+          )}
+        </NavLink>
+      ))}
     </nav>
   );
 }

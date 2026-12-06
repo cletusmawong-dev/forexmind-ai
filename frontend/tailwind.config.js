@@ -29,9 +29,8 @@ export default {
       },
       fontFamily: {
         sans: [
-          '"Space Grotesk"', "-apple-system", "BlinkMacSystemFont",
-          '"SF Pro Display"', '"SF Pro Text"', "Inter", '"Segoe UI"', "Roboto",
-          '"Helvetica Neue"', "sans-serif",
+          '"Manrope"', "-apple-system", "BlinkMacSystemFont",
+          '"Segoe UI"', "Roboto", "sans-serif",
         ],
         mono: [
           '"JetBrains Mono"', "ui-monospace", "SFMono-Regular", "Menlo",

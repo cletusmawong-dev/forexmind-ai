@@ -86,7 +86,7 @@ export function CandleChart({
     Math.abs(v) >= 1000 ? v.toLocaleString("en-US", { maximumFractionDigits: 1 }) : v.toPrecision(6).replace(/\.?0+$/, "");
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ direction: "ltr" }}>
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full text-[var(--text-faint)]" style={{ direction: "ltr" }}>
       <defs>
         <linearGradient id="zoneP" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor={UP} stopOpacity="0.10" />
@@ -100,7 +100,7 @@ export function CandleChart({
 
       {/* whisper grid */}
       {[0.22, 0.5, 0.78].map((f) => (
-        <line key={f} x1={0} x2={W - axisW} y1={8 + f * (H - padB - 8)} y2={8 + f * (H - padB - 8)} stroke="#ffffff" strokeOpacity={0.035} />
+        <line key={f} x1={0} x2={W - axisW} y1={8 + f * (H - padB - 8)} y2={8 + f * (H - padB - 8)} stroke="currentColor" strokeOpacity={0.12} />
       ))}
 
       {/* subtle profit / loss zones */}
@@ -128,7 +128,7 @@ export function CandleChart({
           <circle r={9} fill="none" stroke={markerDirection === "BUY" ? UP : DOWN} strokeWidth={1} opacity={0.35} />
           <path
             d={markerDirection === "BUY" ? "M-2.4 1.2 L0 -2.4 L2.4 1.2" : "M-2.4 -1.2 L0 2.4 L2.4 -1.2"}
-            stroke="#f7f1e3"
+            stroke="#0b0d10"
             strokeWidth={1.4}
             fill="none"
             strokeLinecap="round"

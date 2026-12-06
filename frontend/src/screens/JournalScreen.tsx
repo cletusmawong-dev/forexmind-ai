@@ -33,7 +33,7 @@ export function JournalScreen() {
         <div className="flex items-center gap-3.5">
           <span className="icon-chip icon-chip-cyan" aria-hidden="true"><NotebookPen size={20} /></span>
           <div>
-            <h1 className="text-[22px] font-semibold tracking-tight">Journal</h1>
+            <h1 className="screen-title">Journal</h1>
           <p className="mt-1 text-[12.5px] text-txt-low">The complete research record.</p>
           </div>
         </div>

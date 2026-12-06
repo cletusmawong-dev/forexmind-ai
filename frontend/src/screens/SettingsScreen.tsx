@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import {Sparkles, Send, Brain} from "lucide-react";
+import { Send } from "lucide-react";
 import { api, endpoints } from "../lib/api";
 import { usePolling } from "../lib/usePolling";
 import { BtnSpinner, DemoTag, Divider, Eyebrow, Glass, GlowDot, Pill, Segmented, Spinner } from "../components/ui";
 import { Logo } from "../components/Logo";
+import { ThemePicker } from "../components/ThemePicker";
 
 export function SettingsScreen() {
   const goals = usePolling<any>(() => api.get(endpoints.goals), 3600000);   // load-once + refresh() after saves
@@ -20,15 +21,6 @@ export function SettingsScreen() {
   const [inviteLink, setInviteLink] = useState("");
   const [inviteBusy, setInviteBusy] = useState(false);
   const touch = () => { lastTouch.current = Date.now(); };
-  const [theme, setThemeState] = useState<"ivory" | "navy" | "onyx" | "slate">(() => {
-    const t = localStorage.getItem("fm_theme");
-    return t === "navy" || t === "onyx" || t === "slate" ? t : "ivory";
-  });
-
-  const THEME_BAR: Record<string, string> = {
-    ivory: "#f7f1e3", navy: "#cdd4e0", onyx: "#0a0a0c", slate: "#2e3c55",
-  };
-
   const mintInvite = async () => {
     setInviteBusy(true);
     try {
@@ -38,18 +30,6 @@ export function SettingsScreen() {
       setPopup({ kind: "fail", title: "Invite", text: e.message || "Could not mint invite" });
     } finally {
       setInviteBusy(false);
-    }
-  };
-
-  const setTheme = (t: "ivory" | "navy" | "onyx" | "slate") => {
-    setThemeState(t);
-    localStorage.setItem("fm_theme", t);
-    if (t === "ivory") {
-      document.documentElement.removeAttribute("data-theme");
-      document.querySelector('meta[name="theme-color"]')?.setAttribute("content", "#f7f1e3");
-    } else {
-      document.documentElement.setAttribute("data-theme", t);
-      document.querySelector('meta[name="theme-color"]')?.setAttribute("content", THEME_BAR[t]);
     }
   };
 
@@ -251,48 +231,17 @@ export function SettingsScreen() {
   return (
     <div className="animate-fadeUp" onPointerDownCapture={touch} onKeyDownCapture={touch} onBlurCapture={touch}>
       {popup && <SavePopup kind={popup.kind} title={popup.title} text={popup.text} onClose={() => setPopup(null)} />}
-      <header className="mb-7 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <span className="icon-chip icon-chip-violet" aria-hidden="true"><Brain size={20} /></span>
-          <div>
-            <h1 className="text-[22px] font-semibold tracking-tight">ForexMind</h1>
-            <p className="text-[10.5px] text-txt-faint">Agent objective - never a command to trade.</p>
-          </div>
+      <header className="screen-head">
+        <div>
+          <h1 className="screen-title">Settings</h1>
+          <p className="screen-sub">Risk, accounts, and appearance</p>
         </div>
         <DemoTag />
       </header>
 
-      {toast && <div className="glass-2 mb-5 px-4 py-3 text-[12px] font-medium text-acc-cyan">{toast}</div>}
+      {toast && <div className="glass-2 mb-5 px-4 py-3 text-[13px] font-medium text-[var(--text-secondary)]">{toast}</div>}
 
-      {/* ---- objective ---- */}
-      {/* ---- appearance: theme switcher ---- */}
-      <Eyebrow>Appearance</Eyebrow>
-      <Glass className="mt-2">
-        <div className="eyebrow !text-[9px] mb-2.5">Design - applies instantly, saved on this device</div>
-        <div className="grid grid-cols-2 gap-2">
-          {([["ivory", "Ivory", "Cream + teal", "#f7f1e3", "#1aa98c"],
-             ["navy", "Navy & Gold", "Silver + navy", "#cdd4e0", "#1d4f8f"],
-             ["onyx", "Onyx & Gold", "Black + gold", "#141419", "#d4af37"],
-             ["slate", "Slate & Gold", "Blue-gray + navy", "#5f6d83", "#1d4f8f"]] as const).map(([k, label, desc, dotA, dotB]) => (
-            <button
-              key={k}
-              onClick={() => setTheme(k as any)}
-              aria-pressed={theme === k}
-              className={`tap min-h-[76px] rounded-2xl border p-3 text-left ${
-                theme === k ? "chip-on" : "chip-off"
-              }`}
-            >
-              <span className="flex items-center gap-1.5">
-                <span className="h-3.5 w-3.5 rounded-full border border-black/10" style={{ background: dotA }} />
-                <span className="h-3.5 w-3.5 rounded-full border border-black/10" style={{ background: dotB }} />
-                <span className="h-3.5 w-3.5 rounded-full border border-black/10" style={{ background: "#d4af37" }} />
-              </span>
-              <span className="mt-2 block text-[12.5px] font-bold">{label}</span>
-              <span className={`mt-0.5 block text-[10px] leading-snug ${theme === k ? "text-[var(--on-desc)]" : "text-txt-faint"}`}>{desc}</span>
-            </button>
-          ))}
-        </div>
-      </Glass>
+      <ThemePicker />
 
       <Eyebrow className="mt-9">Agent objective</Eyebrow>
       <p className="mb-3 mt-1 px-1 text-[11px] text-txt-faint">Guides the research focus - never a command to trade.</p>
@@ -303,7 +252,7 @@ export function SettingsScreen() {
           <Field label="Weekly %" value={weekly} onChange={setWeekly} />
         </div>
         <button className="btn-primary mt-5 flex w-full items-center justify-center gap-2" disabled={savingGoals} onClick={saveGoals}>
-          {savingGoals ? <BtnSpinner /> : <Sparkles size={14} />} {savingGoals ? "Saving..." : "Save objective"}
+          {savingGoals ? <BtnSpinner /> : null} {savingGoals ? "Saving..." : "Save objective"}
         </button>
       </Glass>
 
@@ -586,7 +535,7 @@ export function SettingsScreen() {
           </>
         )}
         <button className="btn-primary mt-5 flex w-full items-center justify-center gap-2" disabled={savingRisk} onClick={saveRisk}>
-          {savingRisk ? <BtnSpinner /> : <Sparkles size={14} />} {savingRisk ? "Saving..." : "Save settings"}
+          {savingRisk ? <BtnSpinner /> : null} {savingRisk ? "Saving..." : "Save settings"}
         </button>
       </Glass>
 
