@@ -10,3 +10,4 @@ numpy==2.3.5
 pytest>=8.0
 # Activated only when Firebase credentials are configured:
 firebase-admin==6.5.0
+pytz>=2024.1

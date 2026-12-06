@@ -101,6 +101,10 @@ class Settings:
     # "off" = signals advisory only; "mt5_bridge" = auto-execute qualifying
     # signals through the user's Windows-VPS bridge next to the MT5 terminal.
     execution_mode: str = os.getenv("EXECUTION_MODE", "off")
+    # SIGNALS_ONLY=1 (cloud demo, 2026-12-06): a HARD switch above every
+    # per-user DB setting. No bridge call, no order, no connector command,
+    # no position management - signals + Telegram cards only.
+    signals_only: bool = os.getenv("SIGNALS_ONLY", "0").strip().lower() in ("1", "true", "yes", "on")
     bridge_url: str = os.getenv("MT5_BRIDGE_URL", "")
     bridge_token: str = os.getenv("MT5_BRIDGE_TOKEN", "")
     # Kill switch default for users without an explicit setting. SAFE default:
@@ -115,7 +119,13 @@ class Settings:
     execution_tp_level: str = os.getenv("EXECUTION_TP_LEVEL", "2")   # take-profit level used on the order
 
     # --- Auth -------------------------------------------------------------------
-    jwt_secret: str = os.getenv("FOREXMIND_JWT_SECRET", "dev-only-secret-change-me")
+    # Cloud hardening (2026-12-06): never sign tokens with a public default.
+    # Missing/legacy-default secret -> a random per-process secret (tokens
+    # stop working on restart, which is safe) and a loud warning.
+    jwt_secret: str = (os.getenv("FOREXMIND_JWT_SECRET", "")
+                       if os.getenv("FOREXMIND_JWT_SECRET", "") not in ("", "dev-only-secret-change-me", "change-me-to-a-long-random-string")
+                       else __import__("secrets").token_urlsafe(48))
+    jwt_secret_is_ephemeral: bool = os.getenv("FOREXMIND_JWT_SECRET", "") in ("", "dev-only-secret-change-me", "change-me-to-a-long-random-string")
     token_ttl_hours: int = 24 * 30
 
     # --- Replay engine ------------------------------------------------------------

@@ -1,0 +1,14 @@
+.git
+frontend
+mobile
+mt5-connector
+vps
+vps-bridge
+docs
+deploy
+**/node_modules
+**/__pycache__
+**/*.pyc
+**/.env
+**/*.env
+backend/tests

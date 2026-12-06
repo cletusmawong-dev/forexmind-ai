@@ -211,6 +211,8 @@ def _goals_update(user_id: str, patch: dict) -> None:
 def execution_enabled(user_id: str) -> bool:
     """Kill switch. SAFE DEFAULT: blocked (spec: EXECUTION_KILL_SWITCH=true).
     Users with no explicit setting are treated as killed."""
+    if settings.signals_only:
+        return False
     return bool((_goals_doc(user_id) or {}).get(
         "execution_enabled", not settings.execution_kill_switch_default))
 
@@ -224,6 +226,8 @@ def user_mode(user_id: str) -> str:
     account view are OWNER-ONLY (multi-user privacy, 2026-10-01): every
     other account is signals-only - the env default must never silently
     attach the shared bridge account to someone else's dashboard."""
+    if settings.signals_only:
+        return "off"
     mode = (_goals_doc(user_id) or {}).get("execution_mode")
     if mode == "mt5_bridge":        # legacy env name
         mode = "vps"
@@ -339,7 +343,7 @@ def _headers() -> Dict[str, str]:
 
 def bridge_get(path: str, timeout: int = 8) -> Optional[dict]:
     url, _token = _bridge_target()
-    if not url:
+    if not url or settings.signals_only:
         return None
     try:
         r = requests.get(f"{url}{path}", headers=_headers(), timeout=timeout)
@@ -350,7 +354,7 @@ def bridge_get(path: str, timeout: int = 8) -> Optional[dict]:
 
 def bridge_post(path: str, payload: dict, timeout: int = 15) -> Optional[dict]:
     url, _token = _bridge_target()
-    if not url:
+    if not url or settings.signals_only:
         return None
     try:
         r = requests.post(f"{url}{path}", headers=_headers(),
@@ -668,6 +672,15 @@ def execute_signal(signal: dict, user_id: str) -> None:
     """Route a qualifying signal to the active execution transport.
 
     Never raises; writes execution_status back onto the signal doc."""
+    if settings.signals_only:
+        try:
+            if signal.get("id"):
+                get_store().update("signals", signal["id"], {
+                    "execution_status": "SIGNALS_ONLY",
+                    "mt5_note": "Signals-only deployment - no order is sent"})
+        except Exception:
+            pass
+        return
     # Final-build section 19: the signal may only touch the user's SELECTED
     # account. Resolve it server-side (never from the frontend) and refuse
     # when that account is disabled or disconnected.
@@ -1547,6 +1560,8 @@ def modify_sl(user_id: str, ticket: int, new_sl: float, reason: str = "") -> dic
     """Move the SL of an open position. vps: immediate bridge call.
     manual: queued for the PC connector (15-min TTL like entries).
     off: refused. Never raises; the caller decides what to do with the result."""
+    if settings.signals_only:
+        return {"ok": False, "error": "signals-only deployment"}
     mode = user_mode(user_id)
     store = get_store()
     try:
@@ -1589,6 +1604,8 @@ def partial_close_position(user_id: str, ticket: int, volume: float = None,
                            fraction: float = None, reason: str = "") -> dict:
     """Close part of an open position (volume in lots, or fraction 0<f<1).
     Same transports as modify_sl. Never raises."""
+    if settings.signals_only:
+        return {"ok": False, "error": "signals-only deployment"}
     mode = user_mode(user_id)
     store = get_store()
     try:
@@ -1660,6 +1677,8 @@ def cancel_pending_entries(user_id: str, reason: str) -> int:
 
 
 def _enforce_on_loss_limit(user_id: str, st: dict) -> None:
+    if settings.signals_only:
+        return
     """SS27 Option B (opt-in): close open positions when the daily LOSS limit
     is hit. Default is Option A (stop entries only). Runs once per day."""
     store = get_store()
@@ -1707,6 +1726,8 @@ def _enforce_on_loss_limit(user_id: str, st: dict) -> None:
 def close_position(user_id: str, ticket: int, reason: str = "") -> dict:
     """Close a full open position (AI EXIT + loss-limit protection path).
     Same transports as modify_sl. Never raises."""
+    if settings.signals_only:
+        return {"ok": False, "error": "signals-only deployment"}
     mode = user_mode(user_id)
     store = get_store()
     try:

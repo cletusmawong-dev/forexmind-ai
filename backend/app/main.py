@@ -64,9 +64,15 @@ async def startup():
         # Quota gate or transient DB issue: boot anyway so market-data and
         # health endpoints stay up; DB-backed features degrade honestly.
         print(f"[startup] database init degraded: {e}")
+    if settings.jwt_secret_is_ephemeral:
+        print("[startup] WARNING: FOREXMIND_JWT_SECRET is not set - using a random "
+              "per-process secret (logins reset on every restart).", flush=True)
+    if settings.signals_only:
+        print("[startup] SIGNALS_ONLY=1 - no orders, no bridge, no position management.", flush=True)
     if not State.provider.is_demo:
         asyncio.create_task(live_loop())
         asyncio.create_task(warm_cache())
+        _start_scheduler_watchdog()
     elif settings.replay_enabled:
         asyncio.create_task(replay_loop())
 
@@ -150,6 +156,30 @@ def sleep_to_boundary(now: float, period: float = 900.0, lead: float = 2.0,
     seconds; away from boundaries the loop still ticks at the usual cadence.
     """
     return min(cap, max(2.0, (now // period + 1) * period + lead - now))
+
+
+def _start_scheduler_watchdog() -> None:
+    """Free-host hardening (2026-12-06): the old Render service sat for ~49 h
+    with a frozen scheduler (health showed last_tick_age_s=177327) while the
+    HTTP side kept answering, so pingers never noticed. If the loop has not
+    ticked for SCHEDULER_STALL_EXIT_S (default 45 min) the process exits and
+    the host restarts the container. 0 disables."""
+    import os, threading
+    limit = int(os.getenv("SCHEDULER_STALL_EXIT_S", "2700") or 0)
+    if limit <= 0:
+        return
+
+    def _watch():
+        boot = time.time()
+        while True:
+            time.sleep(60)
+            last = _last_loop_tick or boot
+            if time.time() - last > limit:
+                print(f"[watchdog] scheduler stalled for {int(time.time() - last)}s "
+                      f"(task: {_current_task}) - exiting so the host restarts us", flush=True)
+                os._exit(3)
+
+    threading.Thread(target=_watch, name="scheduler-watchdog", daemon=True).start()
 
 
 async def live_loop():
@@ -353,7 +383,7 @@ def health():
         comps["store"] = {"kind": type(get_store()).__name__}
     except Exception:
         comps["store"] = {"kind": "unavailable"}
-    comps["execution"] = {"mode": settings.execution_mode,
+    comps["execution"] = {"mode": "signals_only" if settings.signals_only else settings.execution_mode,
                           "bridge_configured": bool(settings.bridge_url)}
     if settings.bridge_url:
         now = time.time()

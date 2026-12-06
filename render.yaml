@@ -10,7 +10,31 @@ services:
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:
+      # Signals-only cloud demo (2026-12-06). Secrets are "sync: false" -
+      # Render asks for them in the dashboard; they never live in git.
       - key: REPLAY_ENABLED
+        value: "0"
+      - key: MARKET_DATA_PROVIDER
+        value: live
+      - key: DATABASE
+        value: supabase
+      - key: SIGNALS_ONLY
         value: "1"
-      # Optional integrations - add via Render dashboard when ready:
-      # XKIRO_API_KEY, FIREBASE_PROJECT_ID, GOOGLE_APPLICATION_CREDENTIALS
+      - key: EXECUTION_MODE
+        value: "off"
+      - key: EXECUTION_KILL_SWITCH
+        value: "true"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_KEY
+        sync: false
+      - key: TWELVEDATA_API_KEY
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_WEBHOOK_SECRET
+        sync: false
+      - key: TELEGRAM_DEFAULT_CHAT_ID
+        sync: false
+      - key: FOREXMIND_JWT_SECRET
+        sync: false
