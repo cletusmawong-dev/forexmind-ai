@@ -1,5 +1,6 @@
 import logoMark from "../assets/logo-mark.png";
 import { useState } from "react";
+import { Eye, EyeOff, Lock, Mail, UserRound } from "lucide-react";
 import { api, endpoints, setToken } from "../lib/api";
 import { BUILD_STAMP } from "../lib/version";
 
@@ -15,6 +16,7 @@ export function LoginScreen({ onAuthed }: { onAuthed: () => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -41,16 +43,22 @@ export function LoginScreen({ onAuthed }: { onAuthed: () => void }) {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-5" style={{ paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)" }}>
-      <div className="w-full max-w-[400px] page-enter">
-        <div className="mb-8 flex flex-col items-center text-center">
-          <img src={logoMark} alt="" className="mb-5 h-16 w-16 rounded-[18px] object-cover" />
-          <h1 className="screen-title">ForexMind</h1>
-          <p className="screen-sub">Research, signals, and your account.</p>
-        </div>
+    <div className="auth-screen">
+      <div className="auth-column page-enter">
+        <header className="auth-brand">
+          <img src={logoMark} alt="" className="auth-mark" />
+          <h1 className="auth-title">ForexMind</h1>
+          <p className="auth-sub">Research, signals, and your account.</p>
+        </header>
 
-        <div className="glass p-4">
-          <div className="seg-track mb-4" role="tablist">
+        <form
+          className="auth-sheet"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!busy) submit();
+          }}
+        >
+          <div className="seg-track auth-seg" role="tablist">
             {(["login", "register"] as const).map((m) => (
               <button
                 key={m}
@@ -65,30 +73,76 @@ export function LoginScreen({ onAuthed }: { onAuthed: () => void }) {
             ))}
           </div>
 
-          <div className="space-y-3">
-            {mode === "register" && <input className="input" placeholder="Display name" value={name} onChange={(e) => setName(e.target.value)} />}
-            <input className="input" placeholder="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-            <input className="input" placeholder="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          <div className="auth-fields">
+            {mode === "register" && (
+              <label className="auth-field">
+                <UserRound size={18} strokeWidth={1.8} aria-hidden="true" />
+                <input
+                  className="auth-input"
+                  placeholder="Display name"
+                  autoComplete="name"
+                  enterKeyHint="next"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </label>
+            )}
+            <label className="auth-field">
+              <Mail size={18} strokeWidth={1.8} aria-hidden="true" />
+              <input
+                className="auth-input"
+                placeholder="Email"
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                autoCapitalize="none"
+                enterKeyHint="next"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </label>
+            <label className="auth-field">
+              <Lock size={18} strokeWidth={1.8} aria-hidden="true" />
+              <input
+                className="auth-input auth-input-secret"
+                placeholder="Password"
+                type={showPassword ? "text" : "password"}
+                autoComplete={mode === "login" ? "current-password" : "new-password"}
+                enterKeyHint="go"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+              <button
+                type="button"
+                className="auth-reveal"
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                aria-pressed={showPassword}
+                onClick={() => setShowPassword((v) => !v)}
+              >
+                {showPassword ? <EyeOff size={18} strokeWidth={1.8} /> : <Eye size={18} strokeWidth={1.8} />}
+              </button>
+            </label>
           </div>
 
           {mode === "register" && (
-            <div className={`mt-4 rounded-2xl border px-4 py-2.5 text-[11.5px] ${invite ? "border-pos/20 bg-pos/[0.06] text-pos" : "border-warn/20 bg-warn/[0.06] text-warn"}`}>
+            <div className={`auth-note ${invite ? "auth-note-pos" : "auth-note-warn"}`}>
               {invite
-                ? "You've been invited - create your account below (signals access; execution stays with the owner)."
-                : "Registration is by invite only - ask the owner for a link."}
+                ? "You've been invited. Create your account below. Signals access; execution stays with the owner."
+                : "Registration is by invite only. Ask the owner for a link."}
             </div>
           )}
-          {error && <div className="mt-4 rounded-2xl border border-neg/20 bg-neg/[0.06] px-4 py-2.5 text-[11.5px] text-neg">{error}</div>}
+          {error && <div className="auth-note auth-note-neg" role="alert">{error}</div>}
 
-          <button className="btn-primary mt-5 w-full" disabled={busy} onClick={submit}>
-            {busy ? "Connecting..." : mode === "login" ? "Sign in" : "Create account"}
+          <button className="auth-submit" type="submit" disabled={busy} aria-busy={busy}>
+            {busy && <span className="auth-spinner" aria-hidden="true" />}
+            {busy ? (mode === "login" ? "Signing in" : "Creating account") : mode === "login" ? "Sign in" : "Create account"}
           </button>
-        </div>
+        </form>
 
-        <p className="mt-8 text-center text-[12px] leading-relaxed text-[var(--text-faint)]">
-          Research and signals. You stay in control of every decision.
-        </p>
-        <p className="mt-3 font-mono text-[9.5px] uppercase tracking-[0.14em] text-txt-faint">{BUILD_STAMP}</p>
+        <footer className="auth-foot">
+          <p>Research and signals. You stay in control of every decision.</p>
+          <p className="auth-build">{BUILD_STAMP}</p>
+        </footer>
       </div>
     </div>
   );

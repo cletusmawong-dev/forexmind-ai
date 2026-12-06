@@ -23,7 +23,6 @@ import { ExecutionScreen } from "./screens/ExecutionScreen";
 import { AppHeader } from "./components/AppHeader";
 import { BottomNav } from "./components/BottomNav";
 import { Sidebar } from "./components/Sidebar";
-import { Splash } from "./screens/SplashScreen";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { installTheme } from "./lib/theme";
 
@@ -59,7 +58,6 @@ function ConnBanner() {
 }
 
 export default function App() {
-  const [booted, setBooted] = useState(false);
   // An invite link (?invite=...) must ALWAYS land on the signup form -
   // never auto-enter a previously saved account (2026-10-01: a logged-in
   // device opening an invite link jumped straight into the old account).
@@ -72,11 +70,6 @@ export default function App() {
 
   useEffect(() => {
     installTheme();
-  }, []);
-
-  useEffect(() => {
-    const t = setTimeout(() => setBooted(true), 640);
-    return () => clearTimeout(t);
   }, []);
 
   // verify stored token on boot - only clear it on a definitive 401.
@@ -128,7 +121,6 @@ export default function App() {
     };
   }, []);
 
-  if (!booted) return <Splash />;
   if (!authed) return <LoginScreen onAuthed={() => setAuthed(true)} />;
 
   return (
