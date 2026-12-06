@@ -12,13 +12,12 @@ COPY backend/app ./app
 COPY backend/data ./data
 
 # Safe cloud defaults (2026-12-06): live candles, signals only, kill switch
-# on. Any of these can be overridden by the host env, but SIGNALS_ONLY=1 is
-# the hard stop - flip it only on a box that is meant to trade.
+# on. Execution needs EXECUTION_MODE=mt5_bridge + EXECUTION_KILL_SWITCH=false
+# + MT5_BRIDGE_URL; anything less = signals only (SIGNALS_ONLY=1 forces off).
 ENV PYTHONUNBUFFERED=1 \
     REPLAY_ENABLED=0 \
     MARKET_DATA_PROVIDER=live \
     DATABASE=supabase \
-    SIGNALS_ONLY=1 \
     EXECUTION_MODE=off \
     EXECUTION_KILL_SWITCH=true
 

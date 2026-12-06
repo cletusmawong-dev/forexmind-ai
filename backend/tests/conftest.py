@@ -112,3 +112,24 @@ def _table_pip_values(monkeypatch):
     from app.execution import mt5 as _X
     monkeypatch.setattr(_X, "_pip_value_usd",
                         lambda market: _X.PIP_VALUE.get(market, 10.0))
+
+
+# --- 2026-12-06 cloud env gate ------------------------------------------------
+# The legacy suite exercises the execution paths directly; the env gate
+# (exec_hard_off) and the DB fail-closed probe are covered by
+# test_signals_only.py, so they are neutralised here for every other test.
+import pytest as _pytest_envgate
+
+
+@_pytest_envgate.fixture(autouse=True)
+def _legacy_exec_env_gate(request, monkeypatch):
+    if request.node.module.__name__.endswith("test_signals_only"):
+        yield
+        return
+    try:
+        from app.execution import mt5 as _m
+        monkeypatch.setattr(_m, "exec_hard_off", lambda: False)
+        monkeypatch.setattr(_m, "_db_ok", lambda: True)
+    except Exception:
+        pass
+    yield

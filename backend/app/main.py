@@ -67,8 +67,9 @@ async def startup():
     if settings.jwt_secret_is_ephemeral:
         print("[startup] WARNING: FOREXMIND_JWT_SECRET is not set - using a random "
               "per-process secret (logins reset on every restart).", flush=True)
-    if settings.signals_only:
-        print("[startup] SIGNALS_ONLY=1 - no orders, no bridge, no position management.", flush=True)
+    from .execution.mt5 import exec_hard_off as _eho
+    print("[startup] execution: " + ("OFF (signals only)" if _eho() else
+          "ARMED via MT5 bridge (EXECUTION_MODE=mt5_bridge, kill switch off)"), flush=True)
     if not State.provider.is_demo:
         asyncio.create_task(live_loop())
         asyncio.create_task(warm_cache())
@@ -383,7 +384,8 @@ def health():
         comps["store"] = {"kind": type(get_store()).__name__}
     except Exception:
         comps["store"] = {"kind": "unavailable"}
-    comps["execution"] = {"mode": "signals_only" if settings.signals_only else settings.execution_mode,
+    from .execution.mt5 import exec_hard_off as _eho
+    comps["execution"] = {"mode": "signals_only" if _eho() else settings.execution_mode,
                           "bridge_configured": bool(settings.bridge_url)}
     if settings.bridge_url:
         now = time.time()

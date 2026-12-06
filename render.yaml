@@ -18,8 +18,6 @@ services:
         value: live
       - key: DATABASE
         value: supabase
-      - key: SIGNALS_ONLY
-        value: "1"
       - key: EXECUTION_MODE
         value: "off"
       - key: EXECUTION_KILL_SWITCH
@@ -37,4 +35,10 @@ services:
       - key: TELEGRAM_DEFAULT_CHAT_ID
         sync: false
       - key: FOREXMIND_JWT_SECRET
+        sync: false
+      # To ARM execution later: EXECUTION_MODE=mt5_bridge,
+      # EXECUTION_KILL_SWITCH=false and set both of these.
+      - key: MT5_BRIDGE_URL
+        sync: false
+      - key: MT5_BRIDGE_TOKEN
         sync: false
