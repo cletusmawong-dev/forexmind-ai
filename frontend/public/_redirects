@@ -3,5 +3,5 @@
 # backend host, e.g. forexmind-ai-api.onrender.com
 
 # Backend moved to the owner's VPS (2026-10-25) - Render retired.
-/api/*  http://169.58.98.139:8000/api/:splat  200
+/api/*  https://forexmind-api.onrender.com/api/:splat  200
 /*      /index.html                                         200

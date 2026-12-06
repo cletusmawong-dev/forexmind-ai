@@ -8,10 +8,10 @@
   publish = "frontend/dist"
 
 # Proxy API calls to the always-on FastAPI backend (same origin, no CORS).
-# Backend moved to the owner's VPS (2026-10-25) - Render retired.
+# Backend: Render free web service forexmind-api (2026-12-06).
 [[redirects]]
   from = "/api/*"
-  to = "http://169.58.98.139:8000/api/:splat"
+  to = "https://forexmind-api.onrender.com/api/:splat"
   status = 200
   force = true
 
