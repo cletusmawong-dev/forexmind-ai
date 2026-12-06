@@ -27,7 +27,7 @@ export function PositionSizeCard({ signal: s }: { signal: Signal }) {
   return (
     <Glass className="mt-4">
       <div className="flex items-center gap-2">
-        <Calculator size={14} className="text-[#1b69b8]" />
+        <Calculator size={14} className="text-[var(--text-secondary)]" />
         <span className="text-[13.5px] font-semibold">MT5 position size</span>
       </div>
 

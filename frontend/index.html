@@ -3,7 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#f7f1e3" />
+    <meta name="theme-color" content="#F3F4F6" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="ForexMind" />
     <script>
       // self-heal: if any old build left a service worker or CacheStorage
       // shell behind, evict it BEFORE the app loads (never show stale UI)
@@ -23,13 +27,17 @@
     <script>
       // apply saved theme before first paint (no flash)
       try {
-        var t = localStorage.getItem("fm_theme");
-        var bar = { ivory: "#f7f1e3", navy: "#cdd4e0", onyx: "#0a0a0c", slate: "#2e3c55" };
-        if (t && bar[t]) {
-          if (t !== "ivory") document.documentElement.setAttribute("data-theme", t);
-          var m = document.querySelector('meta[name="theme-color"]');
-          if (m) m.setAttribute("content", bar[t]);
-        }
+        var legacy = { ivory: "light", onyx: "ink", slate: "graphite" };
+        var colors = { light: "#F3F4F6", oled: "#000000", ink: "#0E1116", navy: "#07101C", forest: "#0C1210", graphite: "#16181D" };
+        var t = localStorage.getItem("fm_theme") || "light";
+        if (legacy[t]) { t = legacy[t]; localStorage.setItem("fm_theme", t); }
+        var resolved = t;
+        if (t === "system") resolved = window.matchMedia("(prefers-color-scheme: dark)").matches ? "ink" : "light";
+        if (!colors[resolved]) resolved = "light";
+        document.documentElement.setAttribute("data-theme", resolved);
+        document.documentElement.setAttribute("data-theme-choice", t);
+        var m = document.querySelector('meta[name="theme-color"]');
+        if (m) m.setAttribute("content", colors[resolved]);
       } catch (e) {}
     </script>
     <meta name="description" content="ForexMind AI - your personal AI trading research agent. Signals, learning and scientific strategy experiments." />

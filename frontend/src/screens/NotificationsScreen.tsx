@@ -36,7 +36,7 @@ export function NotificationsScreen() {
         <button onClick={() => navigate(-1)} className="tap -ml-2 flex h-9 w-9 items-center justify-center rounded-full text-txt-mid transition hover:bg-[rgba(var(--warm-rgb),0.055)] hover:text-txt-hi">
           <ArrowLeft size={17} />
         </button>
-        <h1 className="text-[22px] font-semibold tracking-tight">Notifications</h1>
+        <h1 className="app-title">Notifications</h1>
       </header>
 
       {(data?.notifications ?? []).length === 0 ? (

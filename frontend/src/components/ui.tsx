@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Brain, ChevronDown, Crown } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import logoMark from "../assets/logo-mark.png";
 import { GraduationCap } from "lucide-react";
 
@@ -43,10 +43,8 @@ export function Logo({ size = 34, subtitle }: { size?: number; subtitle?: string
     <div className="flex shrink-0 items-center gap-2.5">
       <LogoMark size={size} />
       <div className="whitespace-nowrap leading-tight">
-        <div className="text-[15px] font-extrabold tracking-[0.04em] text-[var(--text-primary)]">
-          FOREXMIND <span className="font-black text-[var(--accent-gold)]">AI</span>
-        </div>
-        {subtitle && <div className="text-[9px] tracking-[0.18em] text-[var(--text-muted)]">{subtitle}</div>}
+        <div className="text-[16px] font-bold tracking-[-0.03em] text-[var(--text-primary)]">ForexMind</div>
+        {subtitle && <div className="text-[11px] text-[var(--text-muted)]">{subtitle}</div>}
       </div>
     </div>
   );
@@ -78,15 +76,14 @@ export function Divider({ className = "" }: { className?: string }) {
   return <div className={`divider ${className}`} />;
 }
 
-export function PageHeader({ title, sub, right, icon, tone = "blue" }: { title: string; sub?: string; right?: React.ReactNode; icon?: React.ReactNode; tone?: "blue" | "cyan" | "violet" }) {
-  const chip = tone === "cyan" ? "icon-chip icon-chip-cyan" : tone === "violet" ? "icon-chip icon-chip-violet" : "icon-chip";
+export function PageHeader({ title, sub, right, icon }: { title: string; sub?: string; right?: React.ReactNode; icon?: React.ReactNode; tone?: "blue" | "cyan" | "violet" }) {
   return (
-    <header className="mb-4 flex items-center justify-between gap-3">
-      <div className="flex min-w-0 items-center gap-2.5">
-        {icon && <span className={`${chip} !h-9 !w-9 !rounded-xl`} aria-hidden="true">{icon}</span>}
+    <header className="mb-5 flex items-end justify-between gap-3">
+      <div className="flex min-w-0 items-center gap-3">
+        {icon && <span className="icon-chip" aria-hidden="true">{icon}</span>}
         <div className="min-w-0">
-          <h1 className="truncate text-[21px] font-bold leading-tight tracking-[-0.02em]">{title}</h1>
-          {sub && <p className="mt-0.5 truncate text-[11.5px] text-[var(--text-muted)]">{sub}</p>}
+          <h1 className="app-title truncate">{title}</h1>
+          {sub && <p className="mt-1 truncate text-[13px] text-[var(--text-muted)]">{sub}</p>}
         </div>
       </div>
       {right}
@@ -97,7 +94,7 @@ export function PageHeader({ title, sub, right, icon, tone = "blue" }: { title: 
 export function SectionHeader({ children, right, className = "" }: { children: React.ReactNode; right?: React.ReactNode; className?: string }) {
   return (
     <div className={`mb-3 flex items-center justify-between px-1 ${className}`}>
-      <span className="text-[16.5px] font-bold tracking-tight text-[var(--text-primary)]">{children}</span>
+      <span className="text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-secondary)]">{children}</span>
       {right}
     </div>
   );
@@ -126,31 +123,25 @@ export function StatusDot({
       {pulse && (
         <span className="absolute inset-0 rounded-full anim-pulse" style={{ background: hex[tone], transform: "scale(2)" , opacity: .4 }} />
       )}
-      <span
-        className="relative inline-flex h-full w-full rounded-full"
-        style={{ background: hex[tone], boxShadow: `0 0 10px ${hex[tone]}` }}
-      />
+      <span className="relative inline-flex h-full w-full rounded-full" style={{ background: hex[tone] }} />
     </span>
   );
 }
 
 const pillTones: Record<string, string> = {
-  /* 2026-10-08: was static #1b69b8 - 3.2:1 on dark themes. The info token
-     is theme-defined so the pill stays legible everywhere. */
-  blue: "border-[rgba(var(--info-rgb),0.4)] bg-[rgba(var(--info-rgb),0.12)] text-[var(--info)]",
-  cyan: "border-[rgba(var(--gold-rgb),0.3)] bg-[rgba(var(--gold-rgb),0.1)] text-[var(--accent-cyan)]",
-  green: "border-[rgba(var(--p-rgb),0.32)] bg-[rgba(var(--p-rgb),0.1)] text-[var(--accent-green)]",
-  red: "border-[rgba(var(--neg-rgb),0.32)] bg-[rgba(var(--neg-rgb),0.1)] text-[var(--accent-red)]",
-  purple: "border-[rgba(242,105,92,0.32)] bg-[rgba(242,105,92,0.12)] text-[var(--c-negdeep)]",
-  amber: "border-[rgba(var(--amber-rgb),0.32)] bg-[rgba(var(--amber-rgb),0.1)] text-[var(--accent-amber)]",
-  neutral: "border-[rgba(var(--warm-rgb),0.12)] bg-[rgba(var(--warm-rgb),0.06)] text-[var(--text-secondary)]",
-  /* legacy aliases kept so earlier screens stay on the design system */
-  pos: "border-[rgba(var(--p-rgb),0.32)] bg-[rgba(var(--p-rgb),0.1)] text-[var(--accent-green)]",
-  neg: "border-[rgba(var(--neg-rgb),0.32)] bg-[rgba(var(--neg-rgb),0.1)] text-[var(--accent-red)]",
-  violet: "border-[rgba(242,105,92,0.32)] bg-[rgba(242,105,92,0.12)] text-[var(--c-negdeep)]",
-  warn: "border-[rgba(var(--amber-rgb),0.32)] bg-[rgba(var(--amber-rgb),0.1)] text-[var(--accent-amber)]",
-  acc: "border-[rgba(var(--info-rgb),0.4)] bg-[rgba(var(--info-rgb),0.12)] text-[var(--info)]",
-  danger: "border-[rgba(var(--neg-rgb),0.32)] bg-[rgba(var(--neg-rgb),0.1)] text-[var(--accent-red)]",
+  blue: "border-[rgba(var(--info-rgb),0.35)] bg-[rgba(var(--info-rgb),0.12)] text-[var(--accent-blue)]",
+  cyan: "border-[rgba(var(--p-rgb),0.28)] bg-[rgba(var(--p-rgb),0.1)] text-[var(--accent-cyan)]",
+  green: "border-[rgba(var(--pos-rgb),0.35)] bg-[rgba(var(--pos-rgb),0.12)] text-[var(--accent-green)]",
+  red: "border-[rgba(var(--neg-rgb),0.35)] bg-[rgba(var(--neg-rgb),0.12)] text-[var(--accent-red)]",
+  purple: "border-[var(--glass-border)] bg-[var(--bg-secondary)] text-[var(--text-secondary)]",
+  amber: "border-[rgba(var(--amber-rgb),0.35)] bg-[rgba(var(--amber-rgb),0.12)] text-[var(--accent-amber)]",
+  neutral: "border-[var(--glass-border)] bg-[var(--bg-secondary)] text-[var(--text-secondary)]",
+  pos: "border-[rgba(var(--pos-rgb),0.35)] bg-[rgba(var(--pos-rgb),0.12)] text-[var(--accent-green)]",
+  neg: "border-[rgba(var(--neg-rgb),0.35)] bg-[rgba(var(--neg-rgb),0.12)] text-[var(--accent-red)]",
+  violet: "border-[var(--glass-border)] bg-[var(--bg-secondary)] text-[var(--text-secondary)]",
+  warn: "border-[rgba(var(--amber-rgb),0.35)] bg-[rgba(var(--amber-rgb),0.12)] text-[var(--accent-amber)]",
+  acc: "border-[rgba(var(--info-rgb),0.35)] bg-[rgba(var(--info-rgb),0.12)] text-[var(--accent-blue)]",
+  danger: "border-[rgba(var(--neg-rgb),0.35)] bg-[rgba(var(--neg-rgb),0.12)] text-[var(--accent-red)]",
 };
 export type PillTone = keyof typeof pillTones;
 
@@ -196,13 +187,8 @@ export function DemoTag() {
     );
   }
   return (
-    <Pill tone="amber" className="!px-3 !py-1.5 whitespace-nowrap" style={{
-      background: "linear-gradient(115deg, rgba(var(--amber-rgb),0.2), rgba(217,79,184,0.14))",
-      borderColor: "rgba(var(--amber-rgb),0.5)",
-      boxShadow: "0 0 18px rgba(var(--amber-rgb),0.28), inset 0 1px 0 rgba(255,255,255,0.25)",
-    }}>
-      <Crown size={11} className="text-[var(--accent-gold)]" />
-      DEMO - HISTORICAL
+    <Pill tone="amber" className="!px-3 !py-1.5 whitespace-nowrap">
+      DEMO
     </Pill>
   );
 }
@@ -246,19 +232,11 @@ export function Chip({ active, onClick, children }: { active: boolean; onClick: 
 
 /* ================= progress ================= */
 export function ProgressBar({ pct, tone = "blue" }: { pct: number; tone?: "blue" | "green" }) {
-  const p = Math.min(100, Math.max(2, pct));
-  const from = tone === "blue" ? "var(--c-p1)" : "#2fd98a";
-  const to = tone === "blue" ? "var(--c-p2)" : "#1fae67";
+  const p = Math.min(100, Math.max(0, pct));
+  const color = tone === "green" ? "var(--accent-green)" : "var(--accent-blue)";
   return (
     <div className="progress-track" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
-      <div
-        className="progress-fill transition-[width] duration-700 ease-out"
-        style={{ width: `${p}%`, background: `linear-gradient(to right, ${from}, ${to})`, boxShadow: `0 0 12px ${from}88` }}
-      />
-      <div
-        className="progress-knob transition-[left] duration-700 ease-out"
-        style={{ left: `${p}%`, background: from, boxShadow: `0 0 14px ${from}, 0 0 4px rgba(255,255,255,0.8)` }}
-      />
+      <div className="progress-fill transition-[width] duration-500 ease-out" style={{ width: `${p}%`, background: color }} />
     </div>
   );
 }
@@ -266,9 +244,9 @@ export function ProgressBar({ pct, tone = "blue" }: { pct: number; tone?: "blue"
 /* ================= metric grid ================= */
 export function MetricGrid({ items }: { items: { label: string; value: string; sub?: string; tone?: string }[] }) {
   return (
-    <div className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-[rgba(var(--warm-rgb),0.08)] bg-[rgba(var(--warm-rgb),0.06)] sm:grid-cols-4">
+    <div className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-border)] sm:grid-cols-4">
       {items.map((m, i) => (
-        <div key={i} className="bg-[rgba(10,15,30,0.72)] px-3 py-4 text-center">
+        <div key={i} className="bg-[var(--bg-elevated)] px-3 py-4 text-center">
           <div className="text-[8.5px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">{m.label}</div>
           <div className={`num mt-1.5 text-[16px] font-semibold ${m.tone || "text-[var(--text-primary)]"}`}>{m.value}</div>
           {m.sub && <div className="num mt-0.5 text-[10px] text-[var(--text-muted)]">{m.sub}</div>}
@@ -319,9 +297,14 @@ export function BtnSpinner({ className = "" }: { className?: string }) {
 
 export function Spinner({ label }: { label?: string }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-4 py-20">
-      <div className="h-8 w-8 animate-spin rounded-full border-[2.5px] border-[rgba(var(--warm-rgb),0.09)] border-t-[var(--accent-blue)]" />
-      {label && <span className="text-[12px] text-[var(--text-secondary)]">{label}</span>}
+    <div className="py-2" aria-busy="true" aria-live="polite">
+      {label && <span className="sr-only">{label}</span>}
+      <div className="skel skel-title" />
+      <div className="skel skel-hero" />
+      <div className="skel skel-line" />
+      <div className="skel skel-card" />
+      <div className="skel skel-card" />
+      <div className="skel skel-card" />
     </div>
   );
 }
@@ -485,10 +468,7 @@ export function GlowDot({ tone = "blue", size = 7, pulse = true }: { tone?: stri
   return (
     <span className="relative inline-flex shrink-0" style={{ width: size, height: size }}>
       {pulse && <span className="absolute inset-0 rounded-full anim-pulse" style={{ background: t.bg, opacity: 0.4, transform: "scale(2)" }} />}
-      <span
-        className="relative inline-block rounded-full"
-        style={{ width: size, height: size, background: t.bg, boxShadow: `0 0 ${size * 1.7}px ${t.shadow}` }}
-      />
+      <span className="relative inline-block rounded-full" style={{ width: size, height: size, background: t.bg }} />
     </span>
   );
 }

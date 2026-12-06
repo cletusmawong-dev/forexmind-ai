@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { BarChart3, Bell, BookOpen, ChevronRight, FlaskConical, Layers, LayoutGrid, LogOut, Newspaper, Settings as SettingsIcon, ShieldCheck, Zap , Network } from "lucide-react";
+import { BarChart3, Bell, BookOpen, ChevronRight, FlaskConical, Layers, LogOut, Newspaper, Settings as SettingsIcon, ShieldCheck, Zap , Network } from "lucide-react";
 import { Eyebrow, Glass } from "../components/ui";
 import { Logo } from "../components/Logo";
 
@@ -19,14 +19,9 @@ const ITEMS = [
 export function MoreScreen() {
   return (
     <div className="animate-fadeUp">
-      <header className="mb-7 flex items-start justify-between">
-        <div className="flex items-center gap-3.5">
-          <span className="icon-chip" aria-hidden="true"><LayoutGrid size={20} /></span>
-          <div>
-            <h1 className="text-[22px] font-semibold tracking-tight">More</h1>
-            <p className="mt-1 text-[12.5px] text-txt-low">Everything in FOREXMIND.</p>
-          </div>
-        </div>
+      <header className="mb-5">
+        <h1 className="app-title">More</h1>
+        <p className="mt-1 text-[13px] text-[var(--text-muted)]">Journal, research, settings.</p>
       </header>
       <Glass pad={false} className="overflow-hidden">
         {ITEMS.map(({ to, label, desc, icon: Icon }, i) => (

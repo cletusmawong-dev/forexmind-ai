@@ -72,7 +72,7 @@ export default function App() {
   const location = useLocation();
 
   useEffect(() => {
-    const t = setTimeout(() => setBooted(true), 1500);
+    const t = setTimeout(() => setBooted(true), 700);
     return () => clearTimeout(t);
   }, []);
 
@@ -135,8 +135,8 @@ export default function App() {
         <AppHeader />
         <div className="mx-auto flex w-full max-w-[1180px]">
           <Sidebar />
-          <main className="min-h-screen min-w-0 flex-1 pb-24 lg:pb-12">
-            <div className="mx-auto w-full max-w-[560px] px-4 pb-4 pt-4 lg:max-w-none lg:px-10 lg:pt-10">
+          <main className="app-main min-h-screen min-w-0">
+            <div key={location.pathname} className="app-page mx-auto w-full max-w-[560px] px-4 pb-6 pt-3 lg:max-w-none lg:px-10 lg:pt-10">
               <Routes>
                 <Route path="/" element={<HomeScreen />} />
                 <Route path="/signals" element={<SignalsScreen />} />

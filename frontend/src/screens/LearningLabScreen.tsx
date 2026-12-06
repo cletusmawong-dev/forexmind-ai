@@ -171,7 +171,7 @@ export function LearningLabScreen() {
         <div className="flex items-center gap-3.5">
           <span className="icon-chip" aria-hidden="true"><GraduationCap size={20} /></span>
           <div>
-            <h1 className="text-[22px] font-semibold tracking-tight">Learning Lab</h1>
+            <h1 className="app-title">Learning Lab</h1>
           <p className="mt-1 text-[12.5px] text-txt-low">Learning from every completed signal.</p>
           </div>
         </div>
