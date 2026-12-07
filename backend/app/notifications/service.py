@@ -28,6 +28,8 @@ from ..db.store import get_store
 # the s.8 commentary denylist (policy.py) still applies on top.
 _TELEGRAM_ALLOWED_EXACT = {"MORNING_BRIEF", "NEWS_ALERT", "TRADE_ENTERED",
                            "TRADE_COMPLETED",
+                           # challenge guard: warn, hard limit, and blocked entries
+                           "RISK_GUARD",
                            # owner approval 2026-10-25: entry failures are
                            # loud again (3.0 spec: every failure is heard)
                            "EXECUTION_FAILED",

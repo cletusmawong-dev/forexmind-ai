@@ -19,6 +19,7 @@ import { CommunityScreen } from "./screens/CommunityScreen";
 import { NewsScreen } from "./screens/NewsScreen";
 import { AdminScreen } from "./screens/AdminScreen";
 import { PositionsScreen } from "./screens/PositionsScreen";
+import { RiskScreen } from "./screens/RiskScreen";
 import { ExecutionScreen } from "./screens/ExecutionScreen";
 import { AppHeader } from "./components/AppHeader";
 import { BottomNav } from "./components/BottomNav";
@@ -149,6 +150,7 @@ export default function App() {
                 <Route path="/signals/:id" element={<SignalDetailScreen />} />
                 <Route path="/agent" element={<AgentScreen />} />
                 <Route path="/positions" element={<PositionsScreen />} />
+                <Route path="/risk" element={<RiskScreen />} />
                 <Route path="/execution" element={<ExecutionScreen />} />
                 <Route path="/learning" element={<LearningLabScreen />} />
                 <Route path="/pipeline" element={<ResearchPipelineScreen />} />
