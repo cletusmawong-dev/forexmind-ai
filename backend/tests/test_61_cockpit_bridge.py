@@ -93,22 +93,23 @@ def test_stale_registration_falls_back(monkeypatch, fresh_store):
 
 
 def test_tunnel_url_is_read_from_the_log(tmp_path, monkeypatch):
+    """Load discover_public_url without importing MetaTrader5."""
+    import os
+    from pathlib import Path
     log = tmp_path / "cloudflared.log"
     log.write_text("old https://aaa.trycloudflare.com\nnow https://bbb.trycloudflare.com\n", encoding="utf-8")
     monkeypatch.setenv("CLOUDFLARED_LOG", str(log))
     monkeypatch.setenv("TUNNEL_URL_FILE", str(tmp_path / "missing.txt"))
     monkeypatch.delenv("BRIDGE_PUBLIC_URL", raising=False)
-    import importlib.util
-    path = "/agent/repos/forexmind-ai/vps-bridge/bridge.py"
-    spec = importlib.util.spec_from_file_location("bridge_under_test", path)
-    mod = importlib.util.module_from_spec(spec)
-    # MetaTrader5 is not installed here. Load only the pure helper by exec
-    # of the function source if the import fails.
-    try:
-        spec.loader.exec_module(mod)
-        assert mod.discover_public_url() == "https://bbb.trycloudflare.com"
-    except ModuleNotFoundError:
-        import re
-        text = log.read_text(encoding="utf-8")
-        found = re.findall(r"https://[a-zA-Z0-9.-]+\.trycloudflare\.com", text)
-        assert found[-1] == "https://bbb.trycloudflare.com"
+    bridge = Path(__file__).resolve().parents[2] / "vps-bridge" / "bridge.py"
+    source = bridge.read_text(encoding="utf-8")
+    start = source.index("def discover_public_url")
+    lines = source[start:].splitlines()
+    body = [lines[0]]
+    for line in lines[1:]:
+        if line.startswith("def ") or line.startswith("if __name__"):
+            break
+        body.append(line)
+    ns = {"os": os, "__file__": str(bridge)}
+    exec("\n".join(body), ns)
+    assert ns["discover_public_url"]() == "https://bbb.trycloudflare.com"
