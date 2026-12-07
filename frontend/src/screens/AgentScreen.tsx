@@ -339,7 +339,7 @@ export function AgentScreen() {
         <div className="lg:mx-auto lg:max-w-2xl">
           {chartCtx && (
             <p className="mb-2 rounded-xl bg-[rgba(var(--p-rgb),0.08)] px-3 py-2 text-[10.5px] font-bold text-txt-mid">
-              📈 {chartCtx} — the AI can see this setup's live state
+              <LineChart size={12} aria-hidden="true" /> {chartCtx} — the AI can see this setup's live state
             </p>
           )}
           <Glass className="flex min-h-[480px] flex-col !p-4" pad={false}>

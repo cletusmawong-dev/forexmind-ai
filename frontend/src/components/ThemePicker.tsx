@@ -13,13 +13,13 @@ function Mini({ swatch, system = false }: { swatch?: Swatch; system?: boolean })
   if (system) {
     return (
       <span className="theme-swatch theme-swatch-system" aria-hidden="true">
-        <span className="theme-swatch-card" style={{ background: "#ffffff" }}>
-          <span className="theme-swatch-line" style={{ background: "#121826", width: "62%" }} />
-          <span className="theme-swatch-line" style={{ background: "#0c7a52", width: "38%" }} />
+        <span className="theme-swatch-card" style={{ background: "#f3eef8" }}>
+          <span className="theme-swatch-line" style={{ background: "#3949ab", width: "62%" }} />
+          <span className="theme-swatch-line" style={{ background: "#0b7a4b", width: "38%" }} />
         </span>
-        <span className="theme-swatch-card" style={{ background: "#162038" }}>
-          <span className="theme-swatch-line" style={{ background: "#e8eefc", width: "62%" }} />
-          <span className="theme-swatch-line" style={{ background: "#ff6b81", width: "34%" }} />
+        <span className="theme-swatch-card" style={{ background: "#07091c" }}>
+          <span className="theme-swatch-line" style={{ background: "#3ee0ff", width: "62%" }} />
+          <span className="theme-swatch-line" style={{ background: "#ff6b8a", width: "34%" }} />
         </span>
       </span>
     );
@@ -27,7 +27,7 @@ function Mini({ swatch, system = false }: { swatch?: Swatch; system?: boolean })
   const s = swatch!;
   return (
     <span className="theme-swatch" style={{ background: `radial-gradient(120% 80% at 0% 0%, ${s.glow}, transparent 58%), ${s.canvas}` }} aria-hidden="true">
-      <span className="theme-swatch-bar" style={{ background: s.accent }} />
+      <span className="theme-swatch-bar" style={{ background: `linear-gradient(90deg, ${s.accent}, ${s.accent2})` }} />
       <span className="theme-swatch-card" style={{ background: s.card, boxShadow: "inset 0 1px 0 rgba(255,255,255,0.35)" }}>
         <span className="theme-swatch-line" style={{ background: s.ink, width: "68%" }} />
         <span className="theme-swatch-row">
