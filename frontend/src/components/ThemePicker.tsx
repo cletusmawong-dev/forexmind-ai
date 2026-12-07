@@ -14,21 +14,21 @@ function Mini({ swatch, system = false }: { swatch?: Swatch; system?: boolean })
     return (
       <span className="theme-swatch theme-swatch-system" aria-hidden="true">
         <span className="theme-swatch-card" style={{ background: "#ffffff" }}>
-          <span className="theme-swatch-line" style={{ background: "#12141a", width: "62%" }} />
+          <span className="theme-swatch-line" style={{ background: "#121826", width: "62%" }} />
           <span className="theme-swatch-line" style={{ background: "#0c7a52", width: "38%" }} />
         </span>
-        <span className="theme-swatch-card" style={{ background: "#1b1e28" }}>
-          <span className="theme-swatch-line" style={{ background: "#f4f5f7", width: "62%" }} />
-          <span className="theme-swatch-line" style={{ background: "#ff6b7a", width: "34%" }} />
+        <span className="theme-swatch-card" style={{ background: "#162038" }}>
+          <span className="theme-swatch-line" style={{ background: "#e8eefc", width: "62%" }} />
+          <span className="theme-swatch-line" style={{ background: "#ff6b81", width: "34%" }} />
         </span>
       </span>
     );
   }
   const s = swatch!;
   return (
-    <span className="theme-swatch" style={{ background: s.canvas }} aria-hidden="true">
+    <span className="theme-swatch" style={{ background: `radial-gradient(120% 80% at 0% 0%, ${s.glow}, transparent 58%), ${s.canvas}` }} aria-hidden="true">
       <span className="theme-swatch-bar" style={{ background: s.accent }} />
-      <span className="theme-swatch-card" style={{ background: s.card }}>
+      <span className="theme-swatch-card" style={{ background: s.card, boxShadow: "inset 0 1px 0 rgba(255,255,255,0.35)" }}>
         <span className="theme-swatch-line" style={{ background: s.ink, width: "68%" }} />
         <span className="theme-swatch-row">
           <span className="theme-swatch-line" style={{ background: s.up, width: "36%" }} />
@@ -54,7 +54,7 @@ export function ThemePicker() {
   };
 
   const resolved = resolveTheme(choice);
-  const resolvedLabel = THEMES.find((t) => t.id === resolved)?.label ?? "Day";
+  const resolvedLabel = THEMES.find((t) => t.id === resolved)?.label ?? "Pearl";
 
   return (
     <section className="theme-panel" aria-labelledby="appearance-heading">

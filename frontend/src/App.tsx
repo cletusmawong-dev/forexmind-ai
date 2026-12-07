@@ -72,6 +72,17 @@ export default function App() {
     installTheme();
   }, []);
 
+  // Large titles collapse into the floating center pill once the page scrolls.
+  useEffect(() => {
+    const root = document.documentElement;
+    const onScroll = () => {
+      root.classList.toggle("is-scrolled", window.scrollY > 36);
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [location.pathname]);
+
   // verify stored token on boot - only clear it on a definitive 401.
   // A network failure (backend waking up) keeps the session and the screens
   // degrade gracefully into "reconnecting" states.
