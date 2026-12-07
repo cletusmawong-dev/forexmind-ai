@@ -7,7 +7,7 @@ target before the daily-loss or max-drawdown line count as passes.
 from __future__ import annotations
 
 import random
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, Optional, Sequence
 
 
 def required_daily(profit: float, target: Optional[float], days_left: Optional[int]) -> Optional[float]:

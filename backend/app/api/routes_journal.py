@@ -2,13 +2,12 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Optional
 
 import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException
 
-from ..config import session_of
 from ..learning.metrics import compute_metrics, equity_curve
 from ..state import State
 from ..strategies import all_strategies

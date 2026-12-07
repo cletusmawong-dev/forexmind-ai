@@ -38,7 +38,7 @@ Insufficient/stale candles -> HOLD (no_data) - never a guess.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 import pandas as pd
 

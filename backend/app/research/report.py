@@ -14,7 +14,7 @@ path to LIVE, unchanged.
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 SHADOW_MIN_TRADES = 20
 SHADOW_PWIN_BAND_PP = 15.0     # shadow P(win) may drift at most this many points
