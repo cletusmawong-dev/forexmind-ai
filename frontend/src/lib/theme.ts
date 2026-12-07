@@ -19,6 +19,7 @@ export type Swatch = {
   card: string;
   ink: string;
   accent: string;
+  accent2: string;
   up: string;
   down: string;
   /** Atmospheric wash shown behind the mini card. */
@@ -38,51 +39,51 @@ export const THEMES: ThemeSpec[] = [
   {
     id: "midnight",
     label: "Midnight",
-    blurb: "Deep navy",
-    bar: "#070b16",
-    swatch: { canvas: "#070b16", card: "#162038", ink: "#e8eefc", accent: "#9aafff", up: "#3ddc97", down: "#ff6b81", glow: "#3a4e9a" },
+    blurb: "Navy, cyan, violet",
+    bar: "#07091c",
+    swatch: { canvas: "#07091c", card: "#161b40", ink: "#eef6ff", accent: "#3ee0ff", accent2: "#8d7bff", up: "#3ee6a8", down: "#ff6b8a", glow: "#6a4cff" },
   },
   {
     id: "aurora",
     label: "Aurora",
-    blurb: "Teal and violet",
-    bar: "#071216",
-    swatch: { canvas: "#071216", card: "#132830", ink: "#e7f7f4", accent: "#7ee0d0", up: "#3ddc97", down: "#ff7a8a", glow: "#5a3d8a" },
+    blurb: "Teal into purple",
+    bar: "#081018",
+    swatch: { canvas: "#081018", card: "#162033", ink: "#f3fffb", accent: "#6dffd0", accent2: "#c084fc", up: "#5dffa8", down: "#ff7a9a", glow: "#a050e6" },
   },
   {
     id: "graphite",
     label: "Graphite",
-    blurb: "Steel dark",
-    bar: "#14171c",
-    swatch: { canvas: "#14171c", card: "#242a33", ink: "#f3f5f7", accent: "#d7dee8", up: "#3dd68c", down: "#ff6b7a", glow: "#3d5168" },
+    blurb: "Charcoal and amber",
+    bar: "#141210",
+    swatch: { canvas: "#141210", card: "#2a2622", ink: "#f6f1ea", accent: "#f0b429", accent2: "#e7d3b0", up: "#5ee0a0", down: "#ff6d6d", glow: "#c47a20" },
   },
   {
     id: "pearl",
     label: "Pearl",
-    blurb: "Cool light",
-    bar: "#e7eef6",
-    swatch: { canvas: "#e7eef6", card: "#ffffff", ink: "#121826", accent: "#1c3d66", up: "#0c7a52", down: "#c4233a", glow: "#b7ccea" },
+    blurb: "Lilac and indigo",
+    bar: "#f3eef8",
+    swatch: { canvas: "#f3eef8", card: "#ffffff", ink: "#1c1730", accent: "#3949ab", accent2: "#9b8fd4", up: "#0b7a4b", down: "#c2183a", glow: "#c4b0ea" },
   },
   {
     id: "sand",
     label: "Sand",
-    blurb: "Warm light",
-    bar: "#f4ecdf",
-    swatch: { canvas: "#f4ecdf", card: "#fffaf3", ink: "#2a2118", accent: "#6e4b2c", up: "#0d7a4f", down: "#c4233a", glow: "#e8c49a" },
+    blurb: "Beige and terracotta",
+    bar: "#f6efe3",
+    swatch: { canvas: "#f6efe3", card: "#fffaf3", ink: "#2c2118", accent: "#c45c38", accent2: "#8c6239", up: "#1a7a45", down: "#b42338", glow: "#e8a078" },
   },
   {
     id: "emerald",
     label: "Emerald",
-    blurb: "Deep green",
-    bar: "#071410",
-    swatch: { canvas: "#071410", card: "#143026", ink: "#e7f6ee", accent: "#5dcca0", up: "#3ee08f", down: "#ff6b7a", glow: "#1d6b48" },
+    blurb: "Green and gold",
+    bar: "#04140e",
+    swatch: { canvas: "#04140e", card: "#123024", ink: "#eefaf3", accent: "#e4c56a", accent2: "#3dcca0", up: "#5ee0a0", down: "#ff7a86", glow: "#c9a24a" },
   },
   {
     id: "oled",
     label: "OLED",
-    blurb: "True black",
+    blurb: "Black and lime",
     bar: "#000000",
-    swatch: { canvas: "#000000", card: "#141414", ink: "#f5f5f5", accent: "#ffffff", up: "#3ee08f", down: "#ff5c5c", glow: "#1a2a40" },
+    swatch: { canvas: "#000000", card: "#101010", ink: "#f5f5f5", accent: "#c8ff4a", accent2: "#7dffc3", up: "#b6f25a", down: "#ff5c6a", glow: "#8adf20" },
   },
 ];
 
