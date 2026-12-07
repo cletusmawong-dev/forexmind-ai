@@ -608,9 +608,70 @@ def deals(since: int = Query(0), x_bridge_token: Optional[str] = Header(None)):
                        "magic": d.magic, "position_id": d.position_id} for d in ds]}
 
 
+def discover_public_url() -> str:
+    """The URL the cloud should call. BRIDGE_PUBLIC_URL wins, then
+    tunnel_url.txt, then the newest https URL in the cloudflared log.
+    """
+    explicit = os.getenv("BRIDGE_PUBLIC_URL", "").strip()
+    if explicit:
+        return explicit.rstrip("/")
+    here = os.path.dirname(os.path.abspath(__file__))
+    file_path = os.getenv("TUNNEL_URL_FILE", os.path.join(here, "tunnel_url.txt"))
+    try:
+        with open(file_path, "r", encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if line.startswith("http://") or line.startswith("https://"):
+                    return line.rstrip("/")
+    except OSError:
+        pass
+    log_path = os.getenv("CLOUDFLARED_LOG", os.path.join(here, "cloudflared.log"))
+    try:
+        with open(log_path, "r", encoding="utf-8", errors="ignore") as fh:
+            text = fh.read()
+    except OSError:
+        return ""
+    import re
+    found = re.findall(r"https://[a-zA-Z0-9.-]+\.trycloudflare\.com", text)
+    return found[-1] if found else ""
+
+
+def register_public_url(url: str) -> bool:
+    """POST the current URL to the cloud. No-op without a URL or an API base.
+    The token is the same BRIDGE_TOKEN the cloud already expects.
+    """
+    api = os.getenv("FOREXMIND_API_URL", "").strip().rstrip("/")
+    if not url or not api or not TOKEN:
+        return False
+    import json as _json
+    import urllib.request
+    body = _json.dumps({"url": url, "slot": SLOT}).encode()
+    req = urllib.request.Request(
+        f"{api}/api/bridge/register",
+        data=body,
+        headers={"Content-Type": "application/json", "X-Bridge-Token": TOKEN},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=8) as res:
+            return 200 <= res.status < 300
+    except Exception:
+        return False
+
+
+def _registration_loop() -> None:
+    while True:
+        try:
+            register_public_url(discover_public_url())
+        except Exception:
+            pass
+        time.sleep(int(os.getenv("BRIDGE_REGISTER_SECONDS", "180") or "180"))
+
+
 if __name__ == "__main__":
     if not TOKEN:
         raise SystemExit("Set BRIDGE_TOKEN first:  set BRIDGE_TOKEN=your-long-secret")
     host = resolve_listen(SLOT, HOST)
+    threading.Thread(target=_registration_loop, name="bridge-register", daemon=True).start()
     print(f"ForexMind MT5 bridge slot {SLOT} listening on {host}:{PORT}")
     uvicorn_run(app, host=host, port=PORT)

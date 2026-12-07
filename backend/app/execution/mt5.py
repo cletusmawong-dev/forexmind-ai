@@ -329,14 +329,50 @@ def _log(msg: str, market: Optional[str] = None, kind: str = "EXEC") -> None:
 _bridge_ctx: contextvars.ContextVar = contextvars.ContextVar("fxm_bridge", default=None)
 
 
+_reg_cache = {"at": 0.0, "url": None}
+
+
+def registered_bridge_url() -> Optional[str]:
+    """Latest URL the bridge posted, if it is less than 15 minutes old.
+
+    MT5_BRIDGE_URL remains the fallback. A store error returns None so the
+    env var is used. The result is cached for 30 seconds.
+    """
+    import time as _t
+    now = _t.time()
+    if now - float(_reg_cache["at"]) < 30:
+        return _reg_cache["url"]
+    url = None
+    try:
+        doc = get_store().get("settings", "bridge_registration") or {}
+        raw = str(doc.get("url") or "").strip().rstrip("/")
+        stamp = doc.get("at")
+        fresh = False
+        if raw.startswith("http://") or raw.startswith("https://"):
+            if stamp:
+                from datetime import datetime as _dt
+                age = now - _dt.fromisoformat(str(stamp).replace("Z", "+00:00")).timestamp()
+                fresh = 0 <= age <= 900
+            else:
+                fresh = False
+        if fresh:
+            url = raw
+    except Exception:
+        url = None
+    _reg_cache["at"] = now
+    _reg_cache["url"] = url
+    return url
+
+
 def exec_hard_off() -> bool:
     """ENV gate above every per-user DB setting (2026-12-06). Orders/SL moves/
     closes are only possible when ALL of: SIGNALS_ONLY!=1,
-    EXECUTION_MODE=mt5_bridge, EXECUTION_KILL_SWITCH=false, MT5_BRIDGE_URL set."""
+    EXECUTION_MODE=mt5_bridge, EXECUTION_KILL_SWITCH=false, and a bridge URL
+    is set (env, or a fresh registration)."""
     return bool(settings.signals_only
                 or (settings.execution_mode or "off").strip().lower() != "mt5_bridge"
                 or settings.execution_kill_switch_default
-                or not settings.bridge_url)
+                or not (settings.bridge_url or registered_bridge_url()))
 
 
 def _db_ok() -> bool:
@@ -359,7 +395,7 @@ def _bridge_target() -> tuple:
     ctx = _bridge_ctx.get()
     if ctx and ctx.get("url"):
         return ctx["url"], ctx.get("token") or settings.bridge_token
-    return settings.bridge_url, settings.bridge_token
+    return registered_bridge_url() or settings.bridge_url, settings.bridge_token
 
 
 def _headers() -> Dict[str, str]:

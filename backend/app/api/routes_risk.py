@@ -13,6 +13,9 @@ from pydantic import BaseModel
 
 from .deps import get_user_id
 from ..risk.manager import PRESETS, default_rules
+import hmac
+from datetime import datetime, timezone
+from fastapi import Header
 
 router = APIRouter(tags=["risk"])
 
@@ -74,6 +77,113 @@ def risk_save(body: RulesIn, user_id: str = Depends(get_user_id)) -> Dict[str, A
     except Exception as exc:
         raise HTTPException(503, f"could not save rules ({type(exc).__name__})")
     return {"ok": True, "rules": rules}
+
+
+class RegisterIn(BaseModel):
+    url: str
+    slot: Optional[int] = 1
+
+
+@router.post("/bridge/register")
+def bridge_register(body: RegisterIn, x_bridge_token: str = Header(default="")) -> Dict[str, Any]:
+    """The bridge posts its current public URL. The token is MT5_BRIDGE_TOKEN.
+    A missing or wrong token is rejected. The env URL stays the fallback.
+    """
+    from ..config import settings
+    from ..db.store import get_store
+    expected = settings.bridge_token or ""
+    if not expected or not hmac.compare_digest(x_bridge_token or "", expected):
+        raise HTTPException(401, "bad bridge token")
+    url = (body.url or "").strip().rstrip("/")
+    if not (url.startswith("https://") or url.startswith("http://")) or len(url) > 200:
+        raise HTTPException(422, "url must be an http(s) address")
+    if any(c in url for c in (" ", "\n", "\r")):
+        raise HTTPException(422, "url is not usable")
+    doc = {
+        "url": url,
+        "slot": int(body.slot or 1),
+        "at": datetime.now(timezone.utc).isoformat(),
+    }
+    store = get_store()
+    if store.get("settings", "bridge_registration"):
+        store.update("settings", "bridge_registration", doc)
+    else:
+        store.create("settings", doc, doc_id="bridge_registration")
+    from ..execution.mt5 import _reg_cache
+    _reg_cache["at"] = 0.0
+    return {"ok": True}
+
+
+@router.get("/bridge/status")
+def bridge_status(user_id: str = Depends(get_user_id)) -> Dict[str, Any]:
+    from ..config import settings
+    from ..execution.mt5 import bridge_get, registered_bridge_url
+    url = registered_bridge_url() or settings.bridge_url or ""
+    started = time.perf_counter()
+    health = bridge_get("/health", timeout=4) if url else None
+    latency = round((time.perf_counter() - started) * 1000) if url else None
+    return {
+        "url_set": bool(url),
+        "source": "registered" if registered_bridge_url() else ("env" if settings.bridge_url else "none"),
+        "online": bool(health),
+        "latency_ms": latency if health else None,
+        "slot": (health or {}).get("slot"),
+    }
+
+
+@router.get("/risk/cockpit")
+def risk_cockpit(user_id: str = Depends(get_user_id)) -> Dict[str, Any]:
+    from ..risk.runtime import rules_for_account, screen_state
+    from ..risk.cockpit import one_r_usd, pass_probability, required_daily
+    from ..db.store import get_store
+    from ..api.routes_accounts import active_account
+    state = screen_state(user_id)
+    rules = state.get("rules") or {}
+    g = state.get("gauges") or {}
+    try:
+        account = active_account(user_id)
+    except Exception:
+        account = None
+    rules = rules_for_account(account) if account else rules
+    one = one_r_usd(float(rules.get("start_balance") or 0), float(rules.get("risk_pct") or 0))
+    closed = []
+    try:
+        rows = get_store().list("signals", filters={"userId": user_id, "status": "CLOSED_MT5"},
+                                order_by="createdAt", desc=True, limit=400)
+        closed = [float(s["r_multiple"]) for s in rows if s.get("r_multiple") is not None]
+    except Exception:
+        closed = []
+    target = g.get("target")
+    profit = g.get("profit") or 0
+    days_left = None
+    deadline = rules.get("deadline")
+    if deadline:
+        try:
+            end = datetime.fromisoformat(str(deadline).replace("Z", "+00:00"))
+            days_left = max(0, (end.date() - datetime.now(timezone.utc).date()).days)
+        except Exception:
+            days_left = None
+    sim_days = days_left if days_left and days_left > 0 else 20
+    prob = {"probability": None, "reason": "risk percent is not set"}
+    if one and target:
+        prob = pass_probability(
+            closed,
+            profit_r=float(profit) / one,
+            target_r=float(target) / one,
+            daily_loss_r=float(rules.get("daily_loss_usd") or 0) / one,
+            max_loss_r=float(rules.get("max_dd_usd") or 0) / one,
+            days=sim_days,
+        )
+    return {
+        "phase": rules.get("phase"),
+        "profit": profit,
+        "target": target,
+        "days_left": days_left,
+        "required_daily": required_daily(float(profit), target, days_left),
+        "pass": prob,
+        "one_r_usd": one,
+        "level": state.get("level"),
+    }
 
 
 @router.post("/risk/kill")
