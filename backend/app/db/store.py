@@ -40,6 +40,7 @@ COLLECTIONS = ["trading_accounts",
     "invites", "community_posts", "strategy2_sd_fvg_state",
     "research_sources", "research_candidates",
     "research_memory",
+    "risk_events",
 ]
 
 

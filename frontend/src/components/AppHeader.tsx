@@ -13,6 +13,7 @@ import { usePolling } from "../lib/usePolling";
 const TITLES: { test: (path: string) => boolean; title: string }[] = [
   { test: (p) => p.startsWith("/signals"), title: "Signals" },
   { test: (p) => p.startsWith("/positions"), title: "Positions" },
+  { test: (p) => p.startsWith("/risk"), title: "Risk" },
   { test: (p) => p.startsWith("/charts"), title: "Charts" },
   { test: (p) => p.startsWith("/agent"), title: "AI Manager" },
   { test: (p) => p.startsWith("/execution"), title: "Execution" },

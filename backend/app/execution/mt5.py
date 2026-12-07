@@ -1277,6 +1277,11 @@ def execute_signal(signal: dict, user_id: str) -> None:
                 _log(f"Prop-firm cap check failed ({type(_pf_exc).__name__}) - "
                      "continuing with the standard risk math.", market,
                      kind="EXEC_WARN")
+            _tp_dist = abs(float(tp1_eff) - float(_anchor)) if tp1_eff else None
+            lots, _stopped = _challenge_gate(
+                store, user_id, signal, market, lots, abs(_anchor - sl_eff), _tp_dist)
+            if _stopped:
+                return
             if _delta:
                 _log(f"Re-anchored {market} {signal['direction']} to the live "
                      f"{'ask' if signal['direction'].upper() == 'BUY' else 'bid'} {_anchor} "
@@ -1457,6 +1462,11 @@ def execute_signal(signal: dict, user_id: str) -> None:
                 _log(f"Prop-firm cap check failed ({type(_pf_exc).__name__}) - "
                      "continuing with the standard risk math.", market,
                      kind="EXEC_WARN")
+            _tp_dist = abs(float(tp) - float(entry)) if tp else None
+            lots, _stopped = _challenge_gate(
+                store, user_id, signal, market, lots, abs(entry - sl), _tp_dist)
+            if _stopped:
+                return
             # UNIVERSAL PRE-TRADE VALIDATION (static checks at queue time;
             # the live entry-drift guard does not apply here - there is no
             # authoritative cloud-side price while the connector is offline;
@@ -1704,6 +1714,42 @@ def cancel_pending_entries(user_id: str, reason: str) -> int:
         _log(f"{n} pending entr{'y' if n == 1 else 'ies'} withdrawn "
              f"({reason}) - no duplicate orders.", kind="EXEC_WARN")
     return n
+
+
+def _challenge_gate(store, user_id: str, signal: dict, market: str,
+                    lots: float, sl_distance: float, tp_distance=None):
+    """Additional challenge gate. Returns (lots, stopped).
+
+    Not governed: lots unchanged, stopped False. Governed and refused, or
+    the gate itself failing: stopped True and the order is not sent.
+    A governed pass may only shrink the lot.
+    """
+    try:
+        from ..risk.runtime import apply_entry_cap
+        verdict = apply_entry_cap(user_id, market, lots, sl_distance, tp_distance)
+    except Exception as exc:
+        verdict = {"governed": True, "allowed": False, "code": "RISK_ENGINE",
+                   "reason": f"challenge gate failed ({type(exc).__name__}) - entry blocked"}
+    if not verdict.get("governed"):
+        return lots, False
+    if not verdict.get("allowed"):
+        why = f"{verdict.get('code')}: {verdict.get('reason')}"
+        if signal.get("id"):
+            store.update("signals", signal["id"], {
+                "execution_status": f"SKIPPED_RISK_{verdict.get('code') or 'CHALLENGE'}",
+                "mt5_note": why[:200]})
+        _log(f"Execution skipped - challenge gate: {why}", market, kind="EXEC_WARN")
+        _emit(user_id, "ENTRY", "SKIPPED", market=market, signal=signal, detail=why[:160])
+        return lots, True
+    new_lots = verdict.get("lots")
+    try:
+        new_lots = float(new_lots)
+    except (TypeError, ValueError):
+        new_lots = lots
+    if new_lots < float(lots) - 1e-9:
+        _log(f"Challenge cap: lot {lots} -> {new_lots}.", market, kind="EXEC_WARN")
+        return new_lots, False
+    return lots, False
 
 
 def _enforce_on_loss_limit(user_id: str, st: dict) -> None:

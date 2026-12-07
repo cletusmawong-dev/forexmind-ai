@@ -38,6 +38,7 @@ export const PRIMARY_TABS: NavItem[] = [
 
 /** Secondary destinations. Every screen in the router is listed here or in PRIMARY_TABS. */
 export const MORE_LINKS: NavItem[] = [
+  { to: "/risk", label: "Risk", desc: "Challenge limits and the kill switch", icon: Shield },
   { to: "/agent", label: "AI Manager", desc: "Decisions and the live agent", icon: Bot },
   { to: "/news", label: "News", desc: "Calendar and event risk", icon: Newspaper },
   { to: "/journal", label: "Journal", desc: "Trade log and lessons", icon: BookOpen },
@@ -56,6 +57,7 @@ export const SIDEBAR_LINKS: NavItem[] = [
   { to: "/", label: "Dashboard", icon: Home },
   { to: "/signals", label: "Signals", icon: Radio },
   { to: "/positions", label: "Positions", icon: Wallet },
+  { to: "/risk", label: "Risk", icon: Shield },
   { to: "/charts", label: "Charts", icon: CandlestickChart },
   { to: "/agent", label: "AI Manager", icon: Bot },
   { to: "/strategies", label: "Strategies", icon: Layers },
