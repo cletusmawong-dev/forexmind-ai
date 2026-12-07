@@ -167,6 +167,12 @@ def normalize_rules(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         rules["reset_time"] = src["reset_time"]
     if isinstance(src.get("timezone"), str) and src["timezone"]:
         rules["timezone"] = src["timezone"]
+    if isinstance(src.get("deadline"), str) and src["deadline"]:
+        rules["deadline"] = src["deadline"]
+    for key in ("manage_breakeven_r", "manage_trail_r"):
+        val = _pos(src.get(key))
+        if val is not None:
+            rules[key] = val
     for key in ("min_trading_days", "max_positions", "loss_cooldown_n"):
         try:
             n = int(src.get(key))

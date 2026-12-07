@@ -65,6 +65,7 @@ export function RiskScreen() {
   const [form, setForm] = useState<Record<string, any> | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
+  const [cockpit, setCockpit] = useState<any>(null);
 
   const load = () => {
     api.get<State>("/api/risk")
@@ -74,6 +75,7 @@ export function RiskScreen() {
         setError("");
       })
       .catch((e) => setError(e?.message || "Risk state unavailable"));
+    api.get("/api/risk/cockpit").then(setCockpit).catch(() => setCockpit(null));
   };
 
   useEffect(() => { load(); }, []);
@@ -165,6 +167,29 @@ export function RiskScreen() {
         </span>
         <span className="text-[13px] font-bold">{killOn ? "Resume" : "Stop entries"}</span>
       </button>
+
+      {cockpit && (
+        <Glass className="space-y-2">
+          <div className="flex items-baseline justify-between">
+            <span className="text-[15px] font-bold">Challenge</span>
+            <span className="text-[12px] uppercase tracking-wide text-[var(--text-muted)]">{cockpit.phase || "phase"}</span>
+          </div>
+          <div className="flex justify-between text-[13px]">
+            <span className="text-[var(--text-muted)]">Days left</span>
+            <span className="num">{cockpit.days_left == null ? "No deadline" : cockpit.days_left}</span>
+          </div>
+          <div className="flex justify-between text-[13px]">
+            <span className="text-[var(--text-muted)]">Required per day</span>
+            <span className="num">{cockpit.required_daily == null ? "-" : money(cockpit.required_daily)}</span>
+          </div>
+          <div className="flex justify-between text-[13px]">
+            <span className="text-[var(--text-muted)]">Pass probability</span>
+            <span className="num">
+              {cockpit.pass?.probability == null ? (cockpit.pass?.reason || "-") : `${Math.round(cockpit.pass.probability * 100)}%`}
+            </span>
+          </div>
+        </Glass>
+      )}
 
       <Glass className="space-y-4">
         {state?.level === "unreadable" && (

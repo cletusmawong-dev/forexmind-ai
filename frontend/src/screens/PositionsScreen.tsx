@@ -25,6 +25,14 @@ export function PositionsScreen() {
   const pos = usePolling<{ positions: LivePosition[]; count: number; mode: string; note?: string }>(
     () => api.get("/api/positions/live"), 8000);
   const rows = pos.data?.positions ?? [];
+  const run = async (ticket: number, kind: "close" | "partial" | "breakeven") => {
+    const path = kind === "partial" ? `/api/positions/${ticket}/partial` : `/api/positions/${ticket}/${kind}`;
+    const body = kind === "partial" ? { fraction: 0.5 } : {};
+    const res = await api.post(path, body);
+    if (res && res.ok === false) throw new Error(res.error || "The bridge refused that");
+    pos.refresh();
+    return kind === "close" ? "Close sent" : kind === "partial" ? "Half closed" : "Stop moved";
+  };
 
   return (
     <div className="animate-fadeUp space-y-6">
@@ -76,6 +84,12 @@ export function PositionsScreen() {
                   </div>
                 </div>
 
+                <div className="mt-3 flex flex-wrap gap-2" onClick={(e) => e.stopPropagation()}>
+                  <ActionButton label="Close" tone="danger" onRun={() => run(p.ticket, "close")} />
+                  <ActionButton label="Half" onRun={() => run(p.ticket, "partial")} />
+                  <ActionButton label="Breakeven" onRun={() => run(p.ticket, "breakeven")} />
+                </div>
+
                 {/* TP ladder */}
                 <div className="mt-3 flex flex-wrap gap-1.5">
                   {[p.tp1, p.tp2, p.tp3].map((tp, i) => tp ? (
@@ -104,9 +118,9 @@ export function PositionsScreen() {
                 </div>
               </Glass>
             ))}
-            <p className="px-1 text-[10.5px] leading-relaxed text-txt-mid">
-              Reviews are advice only. Orders are executed exclusively by the manager
-              tick through the deterministic risk gate - never from this screen.
+            <p className="px-1 text-[12px] leading-relaxed text-[var(--text-muted)]">
+              Close, half, and breakeven go through the same bridge guards as the manager.
+              AI review stays advice.
             </p>
           </div>
         )}

@@ -12,6 +12,28 @@ type ExecEvent = {
 };
 type Finding = { type: string; severity: string; detail: string; ticket?: number | null };
 
+function BridgeStatus() {
+  const status = usePolling<{ online?: boolean; source?: string; latency_ms?: number | null; url_set?: boolean }>(
+    () => api.get("/api/bridge/status"), 20000);
+  const s = status.data;
+  return (
+    <Glass className="flex items-center justify-between gap-3">
+      <div>
+        <p className="text-[14px] font-semibold">Bridge</p>
+        <p className="text-[12px] text-[var(--text-muted)]">
+          {s?.url_set ? `URL from ${s.source}` : "No bridge URL yet"}
+        </p>
+      </div>
+      <div className="text-right">
+        <p className={`num text-[14px] ${s?.online ? "text-[var(--pos)]" : "text-[var(--neg)]"}`}>
+          {s?.online ? "Online" : "Offline"}
+        </p>
+        <p className="num text-[12px] text-[var(--text-muted)]">{s?.latency_ms != null ? `${s.latency_ms} ms` : ""}</p>
+      </div>
+    </Glass>
+  );
+}
+
 const stageTone = (s: string) =>
   s === "CONFIRMED" ? "pos" : s === "FAILED" ? "neg" :
   s === "SKIPPED" || s === "EXPIRED" ? "warn" : "neutral";
@@ -35,6 +57,7 @@ export function ExecutionScreen() {
           </button>
         } />
       <ErrorNote message={ledger.error ?? audit.error} />
+      <BridgeStatus />
 
       {/* TP audit */}
       <section>
