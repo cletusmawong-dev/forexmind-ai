@@ -1,9 +1,17 @@
 /** Appearance tokens. Stored under the existing `fm_theme` key.
- *  Legacy values (ivory, onyx, navy) migrate to the new ids on read. */
+ *  Legacy palette ids migrate to the nearest curated theme on read. */
 
 export const THEME_STORAGE_KEY = "fm_theme";
 
-export type ThemeId = "light" | "ink" | "oled" | "harbor" | "slate" | "copper";
+export type ThemeId =
+  | "midnight"
+  | "aurora"
+  | "graphite"
+  | "pearl"
+  | "sand"
+  | "emerald"
+  | "oled";
+
 export type ThemeChoice = ThemeId | "system";
 
 export type Swatch = {
@@ -13,6 +21,8 @@ export type Swatch = {
   accent: string;
   up: string;
   down: string;
+  /** Atmospheric wash shown behind the mini card. */
+  glow: string;
 };
 
 export type ThemeSpec = {
@@ -26,79 +36,93 @@ export type ThemeSpec = {
 
 export const THEMES: ThemeSpec[] = [
   {
-    id: "light",
-    label: "Day",
-    blurb: "Clean light",
-    bar: "#f3f4f6",
-    swatch: { canvas: "#f3f4f6", card: "#ffffff", ink: "#12141a", accent: "#12141a", up: "#0c7a52", down: "#c4233a" },
+    id: "midnight",
+    label: "Midnight",
+    blurb: "Deep navy",
+    bar: "#070b16",
+    swatch: { canvas: "#070b16", card: "#162038", ink: "#e8eefc", accent: "#9aafff", up: "#3ddc97", down: "#ff6b81", glow: "#3a4e9a" },
   },
   {
-    id: "ink",
-    label: "Ink",
-    blurb: "Premium dark",
-    bar: "#101218",
-    swatch: { canvas: "#101218", card: "#1b1e28", ink: "#f4f5f7", accent: "#f4f5f7", up: "#3dd68c", down: "#ff6b7a" },
+    id: "aurora",
+    label: "Aurora",
+    blurb: "Teal and violet",
+    bar: "#071216",
+    swatch: { canvas: "#071216", card: "#132830", ink: "#e7f7f4", accent: "#7ee0d0", up: "#3ddc97", down: "#ff7a8a", glow: "#5a3d8a" },
+  },
+  {
+    id: "graphite",
+    label: "Graphite",
+    blurb: "Steel dark",
+    bar: "#14171c",
+    swatch: { canvas: "#14171c", card: "#242a33", ink: "#f3f5f7", accent: "#d7dee8", up: "#3dd68c", down: "#ff6b7a", glow: "#3d5168" },
+  },
+  {
+    id: "pearl",
+    label: "Pearl",
+    blurb: "Cool light",
+    bar: "#e7eef6",
+    swatch: { canvas: "#e7eef6", card: "#ffffff", ink: "#121826", accent: "#1c3d66", up: "#0c7a52", down: "#c4233a", glow: "#b7ccea" },
+  },
+  {
+    id: "sand",
+    label: "Sand",
+    blurb: "Warm light",
+    bar: "#f4ecdf",
+    swatch: { canvas: "#f4ecdf", card: "#fffaf3", ink: "#2a2118", accent: "#6e4b2c", up: "#0d7a4f", down: "#c4233a", glow: "#e8c49a" },
+  },
+  {
+    id: "emerald",
+    label: "Emerald",
+    blurb: "Deep green",
+    bar: "#071410",
+    swatch: { canvas: "#071410", card: "#143026", ink: "#e7f6ee", accent: "#5dcca0", up: "#3ee08f", down: "#ff6b7a", glow: "#1d6b48" },
   },
   {
     id: "oled",
     label: "OLED",
     blurb: "True black",
     bar: "#000000",
-    swatch: { canvas: "#000000", card: "#161616", ink: "#f5f5f5", accent: "#ffffff", up: "#3ee08f", down: "#ff6b6b" },
-  },
-  {
-    id: "harbor",
-    label: "Harbor",
-    blurb: "Navy desk",
-    bar: "#0c1522",
-    swatch: { canvas: "#0c1522", card: "#162436", ink: "#eef3f9", accent: "#e4c48a", up: "#3dd68c", down: "#ff6b7a" },
-  },
-  {
-    id: "slate",
-    label: "Slate",
-    blurb: "Cool gray",
-    bar: "#161c26",
-    swatch: { canvas: "#161c26", card: "#232b38", ink: "#f2f4f7", accent: "#d7e2ee", up: "#3dd68c", down: "#ff7a88" },
-  },
-  {
-    id: "copper",
-    label: "Copper",
-    blurb: "Warm desk",
-    bar: "#14110e",
-    swatch: { canvas: "#14110e", card: "#241f1a", ink: "#f6f1ea", accent: "#e0b07a", up: "#3dd68c", down: "#ff6b6b" },
+    swatch: { canvas: "#000000", card: "#141414", ink: "#f5f5f5", accent: "#ffffff", up: "#3ee08f", down: "#ff5c5c", glow: "#1a2a40" },
   },
 ];
 
 const BY_ID: Record<ThemeId, ThemeSpec> = Object.fromEntries(THEMES.map((t) => [t.id, t])) as Record<ThemeId, ThemeSpec>;
 
+/** Old palette ids -> nearest curated theme. */
 const LEGACY: Record<string, ThemeChoice> = {
-  ivory: "light",
-  light: "light",
+  ivory: "pearl",
+  light: "pearl",
+  pearl: "pearl",
+  sand: "sand",
+  copper: "sand",
   onyx: "oled",
   oled: "oled",
-  navy: "harbor",
-  harbor: "harbor",
-  slate: "slate",
-  ink: "ink",
-  copper: "copper",
+  navy: "midnight",
+  harbor: "midnight",
+  midnight: "midnight",
+  ink: "graphite",
+  slate: "graphite",
+  graphite: "graphite",
+  aurora: "aurora",
+  emerald: "emerald",
   system: "system",
 };
 
 export function readThemeChoice(): ThemeChoice {
   try {
     const raw = localStorage.getItem(THEME_STORAGE_KEY) || "";
-    return LEGACY[raw] || "light";
+    return LEGACY[raw] || "pearl";
   } catch {
-    return "light";
+    return "pearl";
   }
 }
 
 export function resolveTheme(choice: ThemeChoice): ThemeId {
   if (choice !== "system") return choice;
   try {
-    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "ink" : "light";
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "midnight" : "pearl";
   } catch {
-    return "light";
+    return "pearl";
   }
 }
 
@@ -112,7 +136,7 @@ export function applyTheme(choice: ThemeChoice) {
   const root = document.documentElement;
   root.setAttribute("data-theme", resolved);
   root.setAttribute("data-theme-choice", choice);
-  root.style.colorScheme = resolved === "light" ? "light" : "dark";
+  root.style.colorScheme = resolved === "pearl" || resolved === "sand" ? "light" : "dark";
   const bar = BY_ID[resolved].bar;
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", bar);
   try {
