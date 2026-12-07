@@ -3,9 +3,10 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import datetime, timedelta
+from typing import Optional
 
 import pandas as pd
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
 from ..config import session_of
 from ..learning.metrics import compute_metrics, equity_curve
@@ -86,6 +87,64 @@ def positions_live(user_id: str = Depends(get_user_id)):
     return {"positions": out, "count": len(out), "mode": mode,
             "note": ("Broker truth (magic-filtered). AI reviews are advisory; "
                      "execution only through the deterministic gate.")}
+
+
+def _open_ticket(ticket: int) -> Optional[dict]:
+    from ..execution.mt5 import bridge_get
+    data = bridge_get("/positions", timeout=6) or {}
+    for p in data.get("positions") or []:
+        try:
+            if int(p.get("ticket") or 0) == int(ticket):
+                return p
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+@router.post("/positions/{ticket}/close")
+def close_live(ticket: int, user_id: str = Depends(get_user_id)):
+    from ..execution.mt5 import close_position, exec_hard_off
+    if exec_hard_off():
+        raise HTTPException(409, "execution is signals-only")
+    if not _open_ticket(ticket):
+        raise HTTPException(404, "that ticket is not open on the bridge")
+    return close_position(user_id, ticket, reason="owner close")
+
+
+@router.post("/positions/{ticket}/partial")
+def partial_live(ticket: int, body: dict, user_id: str = Depends(get_user_id)):
+    from ..execution.mt5 import exec_hard_off, partial_close_position
+    if exec_hard_off():
+        raise HTTPException(409, "execution is signals-only")
+    if not _open_ticket(ticket):
+        raise HTTPException(404, "that ticket is not open on the bridge")
+    try:
+        fraction = float(body.get("fraction"))
+    except (TypeError, ValueError):
+        raise HTTPException(422, "fraction is required")
+    if not 0 < fraction < 1:
+        raise HTTPException(422, "fraction must be between 0 and 1")
+    return partial_close_position(user_id, ticket, fraction=fraction, reason="owner partial")
+
+
+@router.post("/positions/{ticket}/breakeven")
+def breakeven_live(ticket: int, user_id: str = Depends(get_user_id)):
+    from ..execution.mt5 import exec_hard_off, modify_sl
+    from ..risk.cockpit import next_stop
+    if exec_hard_off():
+        raise HTTPException(409, "execution is signals-only")
+    pos = _open_ticket(ticket)
+    if not pos:
+        raise HTTPException(404, "that ticket is not open on the bridge")
+    entry = float(pos.get("price_open") or 0)
+    current = float(pos.get("price_current") or 0)
+    sl = float(pos["sl"]) if pos.get("sl") else None
+    is_buy = str(pos.get("type", "")).upper() == "BUY"
+    risk = abs(entry - sl) if sl else abs(current - entry)
+    new_sl = next_stop(entry, current, sl, is_buy, risk or 0, breakeven_r=0, trail_r=None)
+    if new_sl is None:
+        raise HTTPException(409, "breakeven would not tighten the stop")
+    return modify_sl(user_id, ticket, new_sl, reason="owner breakeven")
 
 
 @router.get("/journal/mt5-trades")
@@ -289,12 +348,26 @@ def analytics(user_id: str = Depends(get_user_id)):
             b[1] += 1
         b[2] += t["r_multiple"]
     per_market = defaultdict(lambda: [0, 0, 0.0])
+    per_weekday = defaultdict(lambda: [0, 0, 0.0])
+    names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     for t in trades:
         b = per_market[t.get("market", "?")]
         b[0] += 1
         if t["r_multiple"] > 0:
             b[1] += 1
         b[2] += t["r_multiple"]
+        stamp = str(t.get("entry_time") or "")
+        if len(stamp) >= 10:
+            try:
+                wd = names[datetime.fromisoformat(stamp.replace("Z", "+00:00")).weekday()]
+            except Exception:
+                wd = None
+            if wd:
+                w = per_weekday[wd]
+                w[0] += 1
+                if t["r_multiple"] > 0:
+                    w[1] += 1
+                w[2] += t["r_multiple"]
 
     experiments = State.store.list("experiments", filters={"userId": user_id}, limit=20)
 
@@ -310,6 +383,10 @@ def analytics(user_id: str = Depends(get_user_id)):
                                   "win_rate": round(100 * v[1] / v[0], 1) if v[0] else 0,
                                   "total_r": round(v[2], 2)}
                               for k, v in per_market.items()},
+        "weekday_comparison": {k: {"trades": v[0], "wins": v[1],
+                                   "win_rate": round(100 * v[1] / v[0], 1) if v[0] else 0,
+                                   "total_r": round(v[2], 2)}
+                               for k, v in per_weekday.items()},
         "experiments": [{"hypothesis_id": e.get("hypothesis_id"),
                          "variable": e["variable"],
                          "old": e["old_value"], "new": e["new_value"],

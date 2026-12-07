@@ -37,8 +37,23 @@ export function AnalyticsScreen() {
         <HeroNum label="Total" value={fmtR(m.total_r)} tone={m.total_r >= 0 ? "text-pos" : "text-neg"} />
         <HeroNum label="Win rate" value={`${m.win_rate ?? 0}%`} />
         <HeroNum label="Profit factor" value={String(m.profit_factor ?? "-")} />
+        <HeroNum label="Expectancy" value={m.expectancy != null ? `${m.expectancy}R` : "-"} />
         <HeroNum label="Max drawdown" value={`${m.max_drawdown_r ?? 0}R`} tone="text-neg" />
       </section>
+
+      {!!a?.weekday_comparison && (
+        <Glass className="mt-4">
+          <div className="eyebrow mb-2">Weekday</div>
+          <div className="grid grid-cols-2 gap-2">
+            {Object.entries(a.weekday_comparison).map(([name, row]: [string, any]) => (
+              <div key={name} className="flex items-baseline justify-between text-[13px]">
+                <span>{name}</span>
+                <span className="num">{row.win_rate}% · {row.total_r}R</span>
+              </div>
+            ))}
+          </div>
+        </Glass>
+      )}
 
       {/* equity */}
       <Glass className="mt-8 !p-5" data-reveal>

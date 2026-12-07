@@ -19,6 +19,7 @@ import { CommunityScreen } from "./screens/CommunityScreen";
 import { NewsScreen } from "./screens/NewsScreen";
 import { AdminScreen } from "./screens/AdminScreen";
 import { PositionsScreen } from "./screens/PositionsScreen";
+import { RiskScreen } from "./screens/RiskScreen";
 import { ExecutionScreen } from "./screens/ExecutionScreen";
 import { AppHeader } from "./components/AppHeader";
 import { BottomNav } from "./components/BottomNav";
@@ -71,6 +72,17 @@ export default function App() {
   useEffect(() => {
     installTheme();
   }, []);
+
+  // Large titles collapse into the floating center pill once the page scrolls.
+  useEffect(() => {
+    const root = document.documentElement;
+    const onScroll = () => {
+      root.classList.toggle("is-scrolled", window.scrollY > 36);
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [location.pathname]);
 
   // verify stored token on boot - only clear it on a definitive 401.
   // A network failure (backend waking up) keeps the session and the screens
@@ -138,6 +150,7 @@ export default function App() {
                 <Route path="/signals/:id" element={<SignalDetailScreen />} />
                 <Route path="/agent" element={<AgentScreen />} />
                 <Route path="/positions" element={<PositionsScreen />} />
+                <Route path="/risk" element={<RiskScreen />} />
                 <Route path="/execution" element={<ExecutionScreen />} />
                 <Route path="/learning" element={<LearningLabScreen />} />
                 <Route path="/pipeline" element={<ResearchPipelineScreen />} />

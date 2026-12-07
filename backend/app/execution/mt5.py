@@ -329,14 +329,50 @@ def _log(msg: str, market: Optional[str] = None, kind: str = "EXEC") -> None:
 _bridge_ctx: contextvars.ContextVar = contextvars.ContextVar("fxm_bridge", default=None)
 
 
+_reg_cache = {"at": 0.0, "url": None}
+
+
+def registered_bridge_url() -> Optional[str]:
+    """Latest URL the bridge posted, if it is less than 15 minutes old.
+
+    MT5_BRIDGE_URL remains the fallback. A store error returns None so the
+    env var is used. The result is cached for 30 seconds.
+    """
+    import time as _t
+    now = _t.time()
+    if now - float(_reg_cache["at"]) < 30:
+        return _reg_cache["url"]
+    url = None
+    try:
+        doc = get_store().get("settings", "bridge_registration") or {}
+        raw = str(doc.get("url") or "").strip().rstrip("/")
+        stamp = doc.get("at")
+        fresh = False
+        if raw.startswith("http://") or raw.startswith("https://"):
+            if stamp:
+                from datetime import datetime as _dt
+                age = now - _dt.fromisoformat(str(stamp).replace("Z", "+00:00")).timestamp()
+                fresh = 0 <= age <= 900
+            else:
+                fresh = False
+        if fresh:
+            url = raw
+    except Exception:
+        url = None
+    _reg_cache["at"] = now
+    _reg_cache["url"] = url
+    return url
+
+
 def exec_hard_off() -> bool:
     """ENV gate above every per-user DB setting (2026-12-06). Orders/SL moves/
     closes are only possible when ALL of: SIGNALS_ONLY!=1,
-    EXECUTION_MODE=mt5_bridge, EXECUTION_KILL_SWITCH=false, MT5_BRIDGE_URL set."""
+    EXECUTION_MODE=mt5_bridge, EXECUTION_KILL_SWITCH=false, and a bridge URL
+    is set (env, or a fresh registration)."""
     return bool(settings.signals_only
                 or (settings.execution_mode or "off").strip().lower() != "mt5_bridge"
                 or settings.execution_kill_switch_default
-                or not settings.bridge_url)
+                or not (settings.bridge_url or registered_bridge_url()))
 
 
 def _db_ok() -> bool:
@@ -359,7 +395,7 @@ def _bridge_target() -> tuple:
     ctx = _bridge_ctx.get()
     if ctx and ctx.get("url"):
         return ctx["url"], ctx.get("token") or settings.bridge_token
-    return settings.bridge_url, settings.bridge_token
+    return registered_bridge_url() or settings.bridge_url, settings.bridge_token
 
 
 def _headers() -> Dict[str, str]:
@@ -1277,6 +1313,11 @@ def execute_signal(signal: dict, user_id: str) -> None:
                 _log(f"Prop-firm cap check failed ({type(_pf_exc).__name__}) - "
                      "continuing with the standard risk math.", market,
                      kind="EXEC_WARN")
+            _tp_dist = abs(float(tp1_eff) - float(_anchor)) if tp1_eff else None
+            lots, _stopped = _challenge_gate(
+                store, user_id, signal, market, lots, abs(_anchor - sl_eff), _tp_dist)
+            if _stopped:
+                return
             if _delta:
                 _log(f"Re-anchored {market} {signal['direction']} to the live "
                      f"{'ask' if signal['direction'].upper() == 'BUY' else 'bid'} {_anchor} "
@@ -1457,6 +1498,11 @@ def execute_signal(signal: dict, user_id: str) -> None:
                 _log(f"Prop-firm cap check failed ({type(_pf_exc).__name__}) - "
                      "continuing with the standard risk math.", market,
                      kind="EXEC_WARN")
+            _tp_dist = abs(float(tp) - float(entry)) if tp else None
+            lots, _stopped = _challenge_gate(
+                store, user_id, signal, market, lots, abs(entry - sl), _tp_dist)
+            if _stopped:
+                return
             # UNIVERSAL PRE-TRADE VALIDATION (static checks at queue time;
             # the live entry-drift guard does not apply here - there is no
             # authoritative cloud-side price while the connector is offline;
@@ -1704,6 +1750,42 @@ def cancel_pending_entries(user_id: str, reason: str) -> int:
         _log(f"{n} pending entr{'y' if n == 1 else 'ies'} withdrawn "
              f"({reason}) - no duplicate orders.", kind="EXEC_WARN")
     return n
+
+
+def _challenge_gate(store, user_id: str, signal: dict, market: str,
+                    lots: float, sl_distance: float, tp_distance=None):
+    """Additional challenge gate. Returns (lots, stopped).
+
+    Not governed: lots unchanged, stopped False. Governed and refused, or
+    the gate itself failing: stopped True and the order is not sent.
+    A governed pass may only shrink the lot.
+    """
+    try:
+        from ..risk.runtime import apply_entry_cap
+        verdict = apply_entry_cap(user_id, market, lots, sl_distance, tp_distance)
+    except Exception as exc:
+        verdict = {"governed": True, "allowed": False, "code": "RISK_ENGINE",
+                   "reason": f"challenge gate failed ({type(exc).__name__}) - entry blocked"}
+    if not verdict.get("governed"):
+        return lots, False
+    if not verdict.get("allowed"):
+        why = f"{verdict.get('code')}: {verdict.get('reason')}"
+        if signal.get("id"):
+            store.update("signals", signal["id"], {
+                "execution_status": f"SKIPPED_RISK_{verdict.get('code') or 'CHALLENGE'}",
+                "mt5_note": why[:200]})
+        _log(f"Execution skipped - challenge gate: {why}", market, kind="EXEC_WARN")
+        _emit(user_id, "ENTRY", "SKIPPED", market=market, signal=signal, detail=why[:160])
+        return lots, True
+    new_lots = verdict.get("lots")
+    try:
+        new_lots = float(new_lots)
+    except (TypeError, ValueError):
+        new_lots = lots
+    if new_lots < float(lots) - 1e-9:
+        _log(f"Challenge cap: lot {lots} -> {new_lots}.", market, kind="EXEC_WARN")
+        return new_lots, False
+    return lots, False
 
 
 def _enforce_on_loss_limit(user_id: str, st: dict) -> None:
