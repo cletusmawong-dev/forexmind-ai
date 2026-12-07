@@ -50,6 +50,34 @@ def test_breakeven_only_tightens_and_only_in_profit():
     assert sold == pytest.approx(1.07)
 
 
+def test_bridge_status_authenticated_returns_200(monkeypatch, fresh_store):
+    """GET /api/bridge/status must answer 200 for a real session.
+
+    The route times the bridge health call. A missing `time` import used to
+    500 with NameError before any status body was returned.
+    """
+    from fastapi.testclient import TestClient
+    from app.config import settings
+    from app.core.security import issue_token
+    from app.execution import mt5 as X
+    from app.main import app
+
+    fresh_store.create("users", {"email": "owner@x.io", "status": "active"}, doc_id="u1")
+    monkeypatch.setattr(settings, "bridge_url", "http://bridge.example", raising=False)
+    monkeypatch.setattr(X, "bridge_get", lambda path, timeout=8: {"ok": True, "slot": 1})
+    X._reg_cache["at"] = 0.0
+    X._reg_cache["url"] = None
+    client = TestClient(app)
+    r = client.get("/api/bridge/status", headers={"Authorization": f"Bearer {issue_token('u1')}"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["online"] is True
+    assert body["url_set"] is True
+    assert body["source"] == "env"
+    assert isinstance(body["latency_ms"], int)
+    assert body["slot"] == 1
+
+
 def test_register_rejects_a_bad_token(monkeypatch, fresh_store):
     from fastapi.testclient import TestClient
     from app.config import settings

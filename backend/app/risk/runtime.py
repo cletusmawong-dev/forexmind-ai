@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 from .manager import (
-    day_mark, evaluate_entry, guard_action, normalize_rules, trading_day,
+    day_mark, evaluate_entry, guard_action, normalize_rules,
 )
 
 

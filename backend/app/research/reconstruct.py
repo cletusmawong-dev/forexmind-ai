@@ -11,7 +11,7 @@ claimed performance - so reviewers can see exactly what was tested.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from .extract import OPS, INDICATORS, SL_TYPES, TP_TYPES
 
