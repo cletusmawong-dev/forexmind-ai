@@ -68,9 +68,20 @@ def authorization_requirements(user_id: str) -> dict:
         service_ready = True                            # PC connector pull mode
     else:
         service_ready = False                           # no mode chosen yet
+    # mt5_verified used to be a dead field (read here, set nowhere - the
+    # admin enable path could never pass). Fall back to REALITY: the flag,
+    # or the configured VPS bridge answering a live probe right now.
+    verified = bool(goals.get("mt5_verified"))
+    if not verified and mode in ("vps", "mt5_bridge"):
+        try:
+            from ..execution.mt5 import bridge_get
+            if bridge_get("/health", timeout=5):
+                verified = True
+        except Exception:
+            pass
     return {
         "admin_approved": u.get("trading_permission") in ("setup", "enabled"),
-        "mt5_verified": bool(goals.get("mt5_verified")),
+        "mt5_verified": verified,
         "account_setup": bool(goals.get("mt5_account") or mode),
         "risk_configured": bool(risk),
         "execution_service_ready": service_ready,

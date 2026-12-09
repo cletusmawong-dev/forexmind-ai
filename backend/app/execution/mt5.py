@@ -288,6 +288,10 @@ def _touch_connector(user_id: str, machine: Optional[str] = None,
         patch["mt5_connector_machine"] = machine[:80]
     if account:
         patch["mt5_account"] = account
+        # a real connector with a real MT5 account just said hello - that IS
+        # the verification (the old gate read mt5_verified but NOTHING ever
+        # set it, so the admin enable path could never pass its checks)
+        patch["mt5_verified"] = True
     _goals_update(user_id, patch)
 
 
