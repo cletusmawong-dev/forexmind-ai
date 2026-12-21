@@ -8,10 +8,11 @@
   publish = "frontend/dist"
 
 # Proxy API calls to the always-on FastAPI backend (same origin, no CORS).
-# Backend: Render free web service forexmind-api (2026-12-06).
+# Backend: Contabo VPS vmi3858889, Docker on :8000 (2026-12-11 migration).
+# Tailscale IP is internal-only; this is the box's public IPv4.
 [[redirects]]
   from = "/api/*"
-  to = "https://forexmind-api.onrender.com/api/:splat"
+  to = "http://178.18.252.223:8000/api/:splat"
   status = 200
   force = true
 
