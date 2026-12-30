@@ -96,6 +96,46 @@ STRATEGY_RISK_RULES: Dict[str, Dict[str, Any]] = {
         "max_spread_usd": 0.030,
         "scan_bars": 4000,    # D1 ATR14 only (guide section 3.7)
     },
+
+    # ---- NEW BOOK v2 (owner IMPLEMENTATION_GUIDE-2.md 2026-12-28) ----
+    # risk_usd_by_market/reduced feed equity_sizing_v2 via the sizing hook;
+    # session windows live inside the modules (locked-backtest parity).
+    "strategy_r16_gold_choch_30m": {
+        "max_spread_usd": 0.50, "scan_bars": 20000, "risk_usd": 30,
+        "strategy_group": "combined",
+        "risk_usd_by_market": {"XAUUSD": 30.0},
+        "reduced_risk_usd_by_market": {"XAUUSD": 30.0},
+    },
+    "strategy_r15_noise_us100": {
+        "max_spread_usd": 3.0, "scan_bars": 45000, "risk_usd": 30,
+        "strategy_group": "combined",
+        "risk_usd_by_market": {"US100": 30.0},
+        "reduced_risk_usd_by_market": {"US100": 30.0},
+    },
+    "strategy_r15_noise_btcusd": {
+        "max_spread_usd": 100.0, "scan_bars": 45000, "risk_usd": 30,
+        "strategy_group": "combined",
+        "risk_usd_by_market": {"BTCUSD": 30.0},
+        "reduced_risk_usd_by_market": {"BTCUSD": 30.0},
+    },
+    "strategy_r3_tsmom_h1_limit_v2": {
+        "max_spread_usd": {"XAUUSD": 0.50, "US100": 3.0, "BTCUSD": 100.0},
+        "scan_bars": 6000, "risk_usd": 30, "strategy_group": "r3_v2",
+        "risk_usd_by_market": {"XAUUSD": 30.0, "US100": 30.0, "BTCUSD": 30.0},
+        "reduced_risk_usd_by_market": {"XAUUSD": 7.5, "US100": 7.5, "BTCUSD": 7.5},
+    },
+    "strategy_r3_rsi2_daily_v2": {
+        "max_spread_usd": {"XAUUSD": 0.50, "US100": 3.0, "BTCUSD": 100.0},
+        "scan_bars": 600, "risk_usd": 30, "strategy_group": "r3_v2",
+        "risk_usd_by_market": {"XAUUSD": 30.0, "US100": 30.0, "BTCUSD": 30.0},
+        "reduced_risk_usd_by_market": {"XAUUSD": 7.5, "US100": 7.5, "BTCUSD": 7.5},
+    },
+    "strategy_dark_venus_fixed_h1_v2": {
+        "max_spread_usd": {"XAUUSD": 0.50, "US100": 3.0, "BTCUSD": 100.0},
+        "scan_bars": 4000, "risk_usd": 30, "strategy_group": "dark_venus_v2",
+        "risk_usd_by_market": {"XAUUSD": 30.0, "US100": 30.0, "BTCUSD": 30.0},
+        "reduced_risk_usd_by_market": {"XAUUSD": 7.5, "US100": 7.5, "BTCUSD": 7.5},
+    },
 }
 
 
@@ -147,3 +187,30 @@ def halve_if_in_profit_protect(risk_usd: float, equity: float,
     except Exception:
         pass
     return risk_usd
+
+
+# PORTFOLIO RULES (owner IMPLEMENTATION_GUIDE-2.md section 3) - enforced by
+# the central risk engine (execution/mt5.py), never inside strategy modules.
+# NEW BOOK v2 identities (IMPLEMENTATION_GUIDE-2.md 2026-12-28): the three
+# strategies = six module ids; R3 shares one curve, DV has its own.
+NEW_BOOK_IDS = frozenset({
+    "strategy_r16_gold_choch_30m", "strategy_r15_noise_us100",
+    "strategy_r15_noise_btcusd", "strategy_r3_tsmom_h1_limit_v2",
+    "strategy_r3_rsi2_daily_v2", "strategy_dark_venus_fixed_h1_v2",
+})
+R3_V2_GROUP = frozenset({"strategy_r3_tsmom_h1_limit_v2", "strategy_r3_rsi2_daily_v2"})
+DARK_VENUS_V2_GROUP = frozenset({"strategy_dark_venus_fixed_h1_v2"})
+R16_R15_BASE_RISK = 30.0   # 1R for the equity-curve sizing math
+
+PORTFOLIO_RULES: Dict[str, Any] = {
+    "max_open_trades": 2,                 # open positions + pending entry orders
+    "max_open_risk_usd": 60.0,            # sum of INITIAL risk of open + pending
+    "max_per_symbol": 1,                  # across ALL strategies, pending included
+    "max_open_by_group": {"combined": 2, "r3_v2": 2, "dark_venus_v2": 2},
+    "daily_stop_usd": -60.0,              # UTC-day realized net P/L across the three
+    "floating_loss_limit_usd": 100.0,
+    "broker_daily_loss_usd": 250.0,
+    "static_min_equity_usd": 4500.0,
+    "dark_venus_daily_stop_r": -3.0,
+    "simultaneous_priority": ["combined", "r3_v2", "dark_venus_v2"],
+}

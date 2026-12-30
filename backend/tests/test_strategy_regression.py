@@ -31,6 +31,10 @@ FIXTURE = (pathlib.Path(__file__).parent / "fixtures"
 def test_strategy_behaviour_unchanged_since_baseline():
     import pytest as _pt
     from app.strategies import OWNER_STRATEGY_IDS as _ids
+    if not {"strategy_gold_compression_bo_trail_5m"} & _ids:
+        _pt.skip("FINAL BOOK not registered - test describes the FINAL BOOK; new book has its own tests")
+    import pytest as _pt
+    from app.strategies import OWNER_STRATEGY_IDS as _ids
     if not _ids:
         _pt.skip("WIPE 4 (2026-12-28): registry empty - baseline reactivates with the new book")
     baseline = json.loads(FIXTURE.read_text())["snapshot"]

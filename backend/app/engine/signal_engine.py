@@ -193,6 +193,19 @@ class SignalEngine:
             _scan_limit = int(_srr_mod.rules_for(sid).get("scan_bars") or 1600)
             if eff_tf and eff_tf != timeframe:
                 import time as _time
+                # R15 noise-boundary feed discipline (IMPLEMENTATION_GUIDE-2
+                # section 2): M1 strategies scan ONLY at the ET checkpoints
+                # 10:01..15:01 America/New_York, weekdays - the 45k-bar M1
+                # fetch is too heavy for the data budget at any other time.
+                if eff_tf == "1M":
+                    from zoneinfo import ZoneInfo as _ZI
+                    import datetime as _dt
+                    _et = _dt.datetime.now(_ZI("America/New_York"))
+                    _ckpt = (_et.weekday() < 5 and _et.hour in (10, 11, 12, 13, 14, 15)
+                             and _et.minute in (1, 16, 31, 46)
+                             and not (_et.hour == 15 and _et.minute != 1))
+                    if not _ckpt:
+                        continue
                 df_e = self.provider.get_candles(market, eff_tf, limit=_scan_limit)
                 if df_e is None or len(df_e) < 300:
                     last = self._tf_warn_ts.get((sid, market, eff_tf), 0)
@@ -227,6 +240,12 @@ class SignalEngine:
             candidate = _contract_check(candidate, strategy)
             if candidate is None:
                 continue   # invalid signal - never reaches risk/execution
+            # guide section 2: reject R15 candidates not built from true M1
+            if str(candidate.strategy_id or "").startswith("strategy_r15_") \
+                    and not (candidate.metadata or {}).get("input_is_m1", False):
+                self._log(f"{candidate.strategy_id}: candidate without M1 input "
+                          f"rejected (guide section 2).", kind="DATA", market=market)
+                continue
 
             ok, reason = self._guards(user_id, candidate, session)
             if not ok:

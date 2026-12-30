@@ -653,6 +653,31 @@ def _strategy_entry_gates(store, user_id: str, signal: dict, market: str,
         if pl < 0:
             day_losses += 1
 
+    # (e) NEW BOOK v2 PORTFOLIO CAPS (IMPLEMENTATION_GUIDE-2.md section 3):
+    # shared-account limits the modules cannot enforce themselves - all
+    # fail-closed, rejected signals are dropped (never queued).
+    from ..risk.strategy_rules import (PORTFOLIO_RULES, NEW_BOOK_IDS,
+                                       DARK_VENUS_V2_GROUP, R16_R15_BASE_RISK)
+    _sid = str(signal.get("strategy_id") or "")
+    if _sid in NEW_BOOK_IDS:
+        if len(positions) >= int(PORTFOLIO_RULES["max_open_trades"]):
+            return False, "PORTFOLIO_MAX_TRADES", (
+                f"{len(positions)} open positions (max "
+                f"{PORTFOLIO_RULES['max_open_trades']} incl. pendings, guide section 3.1) - skip")
+        if day_pl <= float(PORTFOLIO_RULES["daily_stop_usd"]):
+            return False, "PORTFOLIO_DAILY_STOP", (
+                f"UTC-day realized P/L {day_pl:+.2f} <= "
+                f"{PORTFOLIO_RULES['daily_stop_usd']:.2f} - no new trades until 00:00 UTC "
+                "(guide section 3.5)")
+        if _sid in DARK_VENUS_V2_GROUP:
+            _dv_pl = sum(float(d.get("mt5_pl") or 0.0) for d in todays
+                         if d.get("completed")
+                         and d.get("strategy_id") in DARK_VENUS_V2_GROUP)
+            if _dv_pl <= float(PORTFOLIO_RULES["dark_venus_daily_stop_r"]) * R16_R15_BASE_RISK:
+                return False, "DARK_VENUS_DAILY_STOP_R", (
+                    f"Dark Venus day P/L {_dv_pl:+.2f} <= -3R - no new DV trades today "
+                    "(guide section 3.6)")
+
     # (c) daily loss counter (Balanced: stop after 2 losing exits)
     max_losses = int(sr.get("daily_max_losses") or 0)
     if max_losses and day_losses >= max_losses:
@@ -691,6 +716,9 @@ def _strategy_entry_gates(store, user_id: str, signal: dict, market: str,
         except Exception:
             pass
     allowed = min(240.0 - day_pl, equity - 4500.0)
+    if _sid in NEW_BOOK_IDS:
+        # guide section 3.2: max INITIAL open risk $60 across open + pending
+        allowed = min(allowed, float(PORTFOLIO_RULES["max_open_risk_usd"]) - open_risk)
     if intended <= 0:
         return True, "", ""
     if allowed <= 0 or allowed < 0.25 * intended:
@@ -701,6 +729,75 @@ def _strategy_entry_gates(store, user_id: str, signal: dict, market: str,
     signal["risk_room_usd"] = round(allowed, 2)   # sizing caps at this
     return True, "", ""
 
+
+
+def _closed_trades_for_sizing(store, user_id: str) -> list:
+    """Closed-trade records for equity_sizing_v2.risk_for_candidate (guide
+    section 3): one record per FULLY closed trade with strategy_id, UTC
+    closed_at, net_pnl_usd, initial risk_usd, size_multiplier. Built from
+    completed signal docs of the NEW BOOK only (the helper raises on
+    unknown strategy ids). Demo/live histories are account-scoped."""
+    from ..risk.strategy_rules import NEW_BOOK_IDS as _NB
+    out = []
+    for d in store.list("signals", filters={"userId": user_id}, limit=1000) or []:
+        sid = str(d.get("strategy_id") or "")
+        if sid not in _NB or not d.get("completed"):
+            continue
+        try:
+            out.append({
+                "strategy_id": sid,
+                "closed_at": str(d.get("closed_at") or d.get("updated_at")
+                                 or d.get("created_at") or ""),
+                "net_pnl_usd": float(d.get("mt5_pl") or 0.0),
+                "risk_usd": float(d.get("risk_usd_at_signal") or 30.0),
+                "size_multiplier": float(d.get("size_multiplier") or 1.0),
+            })
+        except Exception:
+            continue
+    return out
+
+
+def portfolio_emergency_guard() -> None:
+    """IMPLEMENTATION_GUIDE-2.md section 3.7: if the combined loss of the
+    LOSING open positions reaches $90, close ALL positions and cancel
+    pendings BEFORE the firm's $100 floating-loss limit. Runs on the
+    scheduler tick; silent no-op when execution is off or unreachable.
+    Broker SLs stay on every trade; the engine daily wall (-$200) and the
+    $4,500 static floor keep their own independent checks."""
+    try:
+        if exec_hard_off() or settings.execution_mode != "mt5_bridge":
+            return
+        uid = settings.owner_user_id
+        if user_mode(uid) != "vps":
+            return
+        data = bridge_get("/positions", timeout=8) or {}
+        positions = list(data.get("positions") or [])
+        if not positions:
+            return
+        losing = sum(min(float(p.get("profit") or 0.0), 0.0) for p in positions)
+        if losing > -90.0:
+            return
+        closed = []
+        for p in positions:
+            try:
+                res = bridge_post("/close", {"ticket": p.get("ticket")}, timeout=15)
+                closed.append({"ticket": p.get("ticket"),
+                               "ok": bool((res or {}).get("ok"))})
+            except Exception:
+                closed.append({"ticket": p.get("ticket"), "ok": False})
+        try:
+            notify(uid, "EMERGENCY_FLAT",
+                   "EMERGENCY FLAT - floating-loss guard hit",
+                   f"Combined losing P/L reached {losing:,.2f} USD (limit -90). "
+                   f"{sum(1 for c in closed if c['ok'])}/{len(positions)} position(s) "
+                   "closed. No new entries until the daily stop resets at 00:00 UTC.",
+                   meta={"telegram_important": True})
+        except Exception:
+            pass
+        _log(f"EMERGENCY FLAT: losing {losing:+.2f} USD - close-all fired "
+             f"({closed}).", kind="EXEC_WARN")
+    except Exception:
+        pass
 
 
 def _setup_already_sent(store, signal: dict) -> Optional[str]:
@@ -1151,7 +1248,28 @@ def execute_signal(signal: dict, user_id: str) -> None:
             # equity >= start + 70% of the target). Everything downstream
             # (risk_pct, calc_lot, broker-truth resize, the 1.35x dollar
             # guard, the min-lot tier) flows from this number.
-            if _sr.get("risk_usd"):
+            if _sr.get("risk_usd") and str(signal.get("strategy_id") or "") in (
+                    "strategy_r16_gold_choch_30m", "strategy_r15_noise_us100",
+                    "strategy_r15_noise_btcusd", "strategy_r3_tsmom_h1_limit_v2",
+                    "strategy_r3_rsi2_daily_v2", "strategy_dark_venus_fixed_h1_v2"):
+                # NEW BOOK v2 (IMPLEMENTATION_GUIDE-2 section 3): equity-curve
+                # sizing - risk_for_candidate decides $30 vs $7.50 from the
+                # closed-trade curves (R3 shared actual, DV shadow). Applied
+                # ONCE here and kept fixed for the submitted order.
+                try:
+                    from ..strategies.equity_sizing_v2 import risk_for_candidate as _rfc
+                    _risk_usd = float(_rfc(str(signal["strategy_id"]), market,
+                                           _closed_trades_for_sizing(store, user_id)))
+                    store.update("signals", signal["id"], {
+                        "risk_usd_at_signal": round(_risk_usd, 2),
+                        "size_multiplier": round(_risk_usd / 30.0, 4)})
+                    _log(f"{market}: equity-curve sizing -> risk {_risk_usd:.2f} "
+                         f"(guide section 3).", market)
+                except Exception as _exc:
+                    _risk_usd = float(_sr.get("risk_usd") or 30.0)
+                    _log(f"{market}: sizing helper unavailable ({type(_exc).__name__}) "
+                         f"- base risk {_risk_usd:.2f}.", market)
+            elif _sr.get("risk_usd"):
                 # FINAL BOOK (guide 2026-11-17, sections 4.2 + 5): the
                 # owner's BALANCED preset base ($87.50 phase 1) x the
                 # strategy weight (the signal carries risk_weight: 1.0 core

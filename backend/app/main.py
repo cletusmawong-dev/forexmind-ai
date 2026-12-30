@@ -191,6 +191,7 @@ async def live_loop():
     last_scan_1h = 0
     last_learning = 0.0
     last_research_engine = 0.0   # Research Intelligence upgrade (2026-10-08)
+    last_portfolio_guard = 0.0   # NEW BOOK v2 $90 floating-loss close-all (guide 3.7)
     last_deal_sync = 0.0
     while True:
         try:
@@ -275,6 +276,14 @@ async def live_loop():
                             print(f"[deal-sync] user {uid} failed: {type(exc).__name__}: {exc}", flush=True)
             except Exception:
                 pass
+
+            if now - last_portfolio_guard > 60:
+                last_portfolio_guard = now
+                try:
+                    from .execution.mt5 import portfolio_emergency_guard
+                    await asyncio.to_thread(portfolio_emergency_guard)
+                except Exception:
+                    pass
 
             cur_15m = int(now // 900)
             if cur_15m != last_scan_15m:

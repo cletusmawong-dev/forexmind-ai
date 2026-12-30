@@ -11,7 +11,7 @@ if not OWNER_STRATEGY_IDS:
                 "needs a registered strategy to fan; re-enabled when the "
                 "owner's new strategies land", allow_module_level=True)
 
-SID = sorted(OWNER_STRATEGY_IDS)[0]
+SID = "strategy_fanout_test"   # synthetic id: fanout tests execution MECHANICS (slots/kill-switch/pick-list), not any book - no rules row, no book gates
 SIG = {"id": "sig1", "userId": "u1", "signal_id": "SIG-P5-001",
        "strategy_id": SID, "market": "EURUSD", "direction": "SELL",
        "entry": 1.1000, "sl": 1.1020, "tp1": 1.0950, "tp2": 1.0900, "tp3": 1.0850}
@@ -25,6 +25,8 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setattr(X, "get_store", lambda: store)
     monkeypatch.setattr(settings, "execution_mode", "mt5_bridge")
     monkeypatch.setattr(settings, "bridge_url", "http://slot1:8700")
+    store.create("settings", {"userId": "u1", "kind": "risk",
+                              "risk_per_trade_usd": 30})   # generic $30 sizing
     monkeypatch.setattr(settings, "bridge_token", "tok")
     monkeypatch.setattr(settings, "owner_user_id", "u1")
     store.create("agent_goals", {"userId": "u1", "execution_enabled": True,
@@ -242,5 +244,5 @@ def test_slot1_alone_stays_on_the_legacy_bridge(env, monkeypatch):
     X.execute_signal(dict(SIG), "u1")
     assert len(posts) == 1
     assert posts[0]["symbol"] == "EURUSD"
-    assert posts[0]["lots"] == pytest.approx(0.21)
+    assert posts[0]["lots"] == pytest.approx(0.15)   # $30 risk doc x 20-pip SL x $10/pip
     assert "fanout_results" not in (env.get("signals", "sig1") or {})

@@ -15,7 +15,7 @@ from ..learning.analysis import analyze_single_result
 from ..notifications.service import notify
 
 ACTIVE_STATUSES = ("ACTIVE", "TP1_HIT", "TP2_HIT")
-TF_MINUTES = {"5M": 5, "15M": 15, "1H": 60, "4H": 240, "1D": 1440}
+TF_MINUTES = {"1M": 1, "5M": 5, "15M": 15, "30M": 30, "1H": 60, "4H": 240, "1D": 1440}
 
 
 def _is_real(sig: dict) -> bool:

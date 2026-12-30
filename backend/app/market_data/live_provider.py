@@ -35,6 +35,9 @@ SYMBOL_MAP = {
     "XAUUSD": ("XAU/USD", "XAUUSD=X", "GC=F", "XAU_USD"),
     # NAS100: free tier has no index feed; QQQ (Nasdaq-100 ETF) is the proxy.
     "NAS100": ("QQQ", "^NDX", "NQ=F", "NAS100_USD"),
+    # US100: canonical name of the NEW BOOK v2 index leg (guide 2026-12-28);
+    # broker candles come from the bridge, TwelveData uses the same QQQ proxy.
+    "US100": ("QQQ", "^NDX", "NQ=F", "US100_USD"),
     # --- market catalog (Settings picker); every catalog symbol MUST map ---
     "USDCHF": ("USD/CHF", "USDCHF=X", None, "USD_CHF"),
     "USDCAD": ("USD/CAD", "USDCAD=X", None, "USD_CAD"),
@@ -232,7 +235,7 @@ class LiveProvider(MarketDataProvider):
     # ------------------------------------------------------------------
     # MT5 via the VPS bridge (broker's own feed - first choice when wired)
     # ------------------------------------------------------------------
-    MT5_TF = {"5M": "M5", "15M": "M15", "30M": "M30", "1H": "H1", "4H": "H4", "1D": "D1"}
+    MT5_TF = {"1M": "M1", "5M": "M5", "15M": "M15", "30M": "M30", "1H": "H1", "4H": "H4", "1D": "D1"}
 
     def _fetch_mt5(self, market: str, tf: str, limit: int) -> Optional[pd.DataFrame]:
         """Closed candles straight from the VPS MT5 terminal (bridge /rates).

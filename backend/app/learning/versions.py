@@ -30,10 +30,16 @@ from ..strategies import get_strategy
 # testing. Docs for these strategies are therefore created PAUSED; the
 # owner activates them explicitly (Strategies screen / audited PATCH).
 START_PAUSED = {
-    # FINAL BOOK (2026-11-17): the owner ordered ALL SEVEN live at
-    # registration - the guide's own PAUSED status for FXFADE + UJ-LTC is
-    # OVERRIDDEN by that explicit order (their risk_weight 0.5 still applies).
-    # start_paused / probationary extras stay on their signals for the record.
+    # NEW BOOK v2 (IMPLEMENTATION_GUIDE-2.md + owner snippet 2026-12-28):
+    # the six modules boot PAUSED ("Keep paused until integration tests
+    # pass; then activate"). The owner then activates them explicitly from
+    # the app/API - activation is an owner step, never automatic.
+    "strategy_r16_gold_choch_30m": "awaiting owner activation",
+    "strategy_r15_noise_us100": "awaiting owner activation",
+    "strategy_r15_noise_btcusd": "awaiting owner activation",
+    "strategy_r3_tsmom_h1_limit_v2": "awaiting owner activation",
+    "strategy_r3_rsi2_daily_v2": "awaiting owner activation",
+    "strategy_dark_venus_fixed_h1_v2": "awaiting owner activation",
 }
 
 LIFECYCLE = {

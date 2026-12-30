@@ -462,6 +462,10 @@ def test_tpc15_has_no_execution_surface():
 def test_registered_names_include_the_owner_note_three():
     import pytest as _pt
     from app.strategies import OWNER_STRATEGY_IDS as _ids
+    if not {"strategy_gold_compression_bo_trail_5m"} & _ids:
+        _pt.skip("FINAL BOOK not registered - test describes the FINAL BOOK; new book has its own tests")
+    import pytest as _pt
+    from app.strategies import OWNER_STRATEGY_IDS as _ids
     if not _ids:
         _pt.skip("WIPE 4 (2026-12-28): registry empty - FINAL BOOK test reactivates with the new book")
     # FINAL BOOK (2026-11-17 package): exactly the seven registered; the

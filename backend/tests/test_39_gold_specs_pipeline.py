@@ -40,10 +40,11 @@ def test_boot_creates_the_owner_book_docs_active(tmp_path, monkeypatch):
     monkeypatch.setattr(vc, "get_store", lambda: store)
     vc.ensure_strategy_docs()
     from app.strategies import OWNER_STRATEGY_IDS
+    from app.learning.versions import START_PAUSED
     docs = {d["id"]: d for d in store.list("strategies", limit=1000)}
-    assert set(docs) == set(OWNER_STRATEGY_IDS)            # the FINAL BOOK
-    for sid in OWNER_STRATEGY_IDS:                          # all live at boot
-        assert docs[sid].get("status") == "ACTIVE"
+    assert set(docs) == set(OWNER_STRATEGY_IDS)
+    for sid in OWNER_STRATEGY_IDS:   # boot honors the lifecycle table
+        assert docs[sid].get("status") == ("PAUSED" if sid in START_PAUSED else "ACTIVE"), sid
     for sid in NEW_IDS:                                     # wiped ids stay gone
         assert not store.list("strategies", filters={"id": sid})
 
@@ -116,22 +117,24 @@ def _fire_frames():
 def test_activation_gate_runs_the_registered_strategies(tmp_path, monkeypatch):
     """The doc-status gate machinery: a PAUSED registered strategy never
     scans; an ACTIVE one does."""
-    import pytest as _pt
-    from app.strategies import OWNER_STRATEGY_IDS as _ids
-    if not _ids:
-        _pt.skip("WIPE 4 (2026-12-28): registry empty - gate test reactivates with the new book")
     from app.db.store import LocalStore
     from app.learning import versions as vc
+    from app.strategies import OWNER_STRATEGY_IDS as _ids
     store = LocalStore(str(tmp_path / "db.json"))
     monkeypatch.setattr(vc, "get_store", lambda: store)
     vc.ensure_strategy_docs()
-    store.update("strategies", "strategy_gold_box_bo", {"status": "PAUSED"})
+    for _x in _ids:            # boot may create docs PAUSED (START_PAUSED) - normalize
+        store.update("strategies", _x, {"status": "ACTIVE"})
+    sid = sorted(_ids)[0]      # registry-driven (WIPE 4 / new book 2026-12-28)
+    store.update("strategies", sid, {"status": "PAUSED"})
     docs = {d["id"]: d for d in store.list("strategies", limit=1000)}
-    assert docs["strategy_gold_box_bo"]["status"] == "PAUSED"
-    assert docs["strategy_gold_asia_range_bo"]["status"] == "ACTIVE"
-    store.update("strategies", "strategy_gold_box_bo", {"status": "ACTIVE"})
+    assert docs[sid]["status"] == "PAUSED"
+    others = [x for x in _ids if x != sid]
+    if others:
+        assert docs[sorted(others)[0]]["status"] == "ACTIVE"
+    store.update("strategies", sid, {"status": "ACTIVE"})
     docs = {d["id"]: d for d in store.list("strategies", limit=1000)}
-    assert docs["strategy_gold_box_bo"]["status"] == "ACTIVE"
+    assert docs[sid]["status"] == "ACTIVE"
 def test_strategies_api_lists_the_owner_three():
     from app.state import State
     from app.main import app
@@ -190,10 +193,11 @@ def test_boot_creates_the_owner_book_docs_active(tmp_path, monkeypatch):
     monkeypatch.setattr(vc, "get_store", lambda: store)
     vc.ensure_strategy_docs()
     from app.strategies import OWNER_STRATEGY_IDS
+    from app.learning.versions import START_PAUSED
     docs = {d["id"]: d for d in store.list("strategies", limit=1000)}
-    assert set(docs) == set(OWNER_STRATEGY_IDS)            # the FINAL BOOK
-    for sid in OWNER_STRATEGY_IDS:                          # all live at boot
-        assert docs[sid].get("status") == "ACTIVE"
+    assert set(docs) == set(OWNER_STRATEGY_IDS)
+    for sid in OWNER_STRATEGY_IDS:   # boot honors the lifecycle table
+        assert docs[sid].get("status") == ("PAUSED" if sid in START_PAUSED else "ACTIVE"), sid
     for sid in NEW_IDS:                                     # wiped ids stay gone
         assert not store.list("strategies", filters={"id": sid})
 
@@ -266,19 +270,21 @@ def _fire_frames():
 def test_activation_gate_runs_the_registered_strategies(tmp_path, monkeypatch):
     """The doc-status gate machinery: a PAUSED registered strategy never
     scans; an ACTIVE one does."""
-    import pytest as _pt
-    from app.strategies import OWNER_STRATEGY_IDS as _ids
-    if not _ids:
-        _pt.skip("WIPE 4 (2026-12-28): registry empty - gate test reactivates with the new book")
     from app.db.store import LocalStore
     from app.learning import versions as vc
+    from app.strategies import OWNER_STRATEGY_IDS as _ids
     store = LocalStore(str(tmp_path / "db.json"))
     monkeypatch.setattr(vc, "get_store", lambda: store)
     vc.ensure_strategy_docs()
-    store.update("strategies", "strategy_gold_box_bo", {"status": "PAUSED"})
+    for _x in _ids:            # boot may create docs PAUSED (START_PAUSED) - normalize
+        store.update("strategies", _x, {"status": "ACTIVE"})
+    sid = sorted(_ids)[0]      # registry-driven (WIPE 4 / new book 2026-12-28)
+    store.update("strategies", sid, {"status": "PAUSED"})
     docs = {d["id"]: d for d in store.list("strategies", limit=1000)}
-    assert docs["strategy_gold_box_bo"]["status"] == "PAUSED"
-    assert docs["strategy_gold_asia_range_bo"]["status"] == "ACTIVE"
-    store.update("strategies", "strategy_gold_box_bo", {"status": "ACTIVE"})
+    assert docs[sid]["status"] == "PAUSED"
+    others = [x for x in _ids if x != sid]
+    if others:
+        assert docs[sorted(others)[0]]["status"] == "ACTIVE"
+    store.update("strategies", sid, {"status": "ACTIVE"})
     docs = {d["id"]: d for d in store.list("strategies", limit=1000)}
-    assert docs["strategy_gold_box_bo"]["status"] == "ACTIVE"
+    assert docs[sid]["status"] == "ACTIVE"

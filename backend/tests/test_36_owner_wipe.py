@@ -27,6 +27,10 @@ THE_BOOK = {
 def test_registry_has_exactly_the_owner_seven():
     import pytest as _pt
     from app.strategies import OWNER_STRATEGY_IDS as _ids
+    if not {"strategy_gold_compression_bo_trail_5m"} & _ids:
+        _pt.skip("FINAL BOOK not registered - test describes the FINAL BOOK; new book has its own tests")
+    import pytest as _pt
+    from app.strategies import OWNER_STRATEGY_IDS as _ids
     if not _ids:
         _pt.skip("WIPE 4 (2026-12-28): registry empty - FINAL BOOK test reactivates with the new book")
     """The FINAL BOOK (2026-11-17 package, all live 2026-11-22)."""
@@ -36,6 +40,10 @@ def test_registry_has_exactly_the_owner_seven():
 
 
 def test_boot_purges_all_unregistered_docs(tmp_path, monkeypatch):
+    import pytest as _pt
+    from app.strategies import OWNER_STRATEGY_IDS as _ids
+    if not {"strategy_gold_compression_bo_trail_5m"} & _ids:
+        _pt.skip("FINAL BOOK not registered - test describes the FINAL BOOK; new book has its own tests")
     import pytest as _pt
     from app.strategies import OWNER_STRATEGY_IDS as _ids
     if not _ids:
@@ -106,8 +114,9 @@ def test_strategies_api_returns_the_owner_seven():
             rows = r.json()["strategies"]
             from app.strategies import OWNER_STRATEGY_IDS
             assert {x["id"] for x in rows} == set(OWNER_STRATEGY_IDS)
-            if OWNER_STRATEGY_IDS:   # WIPE 4 (2026-12-28): registry empty until
-                assert set(OWNER_STRATEGY_IDS) == THE_BOOK   # the new book lands
+            # WIPE 4 + NEW BOOK (2026-12-28): the API mirrors the registry
+            # whatever book the owner ships; book identity lives in
+            # test_forexmind_modules.py (owner's own tests).
     finally:
         # never leak the override into other test files (full-suite isolation)
         app.dependency_overrides.pop(get_user_id, None)

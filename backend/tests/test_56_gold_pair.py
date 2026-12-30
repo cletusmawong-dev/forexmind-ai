@@ -159,9 +159,13 @@ def test_rule_sets_and_shared_counter():
     assert rules_for("strategy_mrms_scalper") == {}     # others untouched
     # the book's gold entries carry the Balanced numbers (guide section 4.2)
     from app.strategies import OWNER_STRATEGY_IDS
+    from app.risk.strategy_rules import NEW_BOOK_IDS
     for sid in OWNER_STRATEGY_IDS:
         r = rules_for(sid)
-        assert r["risk_usd"] == 87.5 and r["daily_max_losses"] == 2, sid
+        if sid in NEW_BOOK_IDS:   # NEW BOOK v2 (guide-2 section 3)
+            assert r["risk_usd"] == 30, sid
+        else:
+            assert r["risk_usd"] == 87.5 and r["daily_max_losses"] == 2, sid
 
 
 def test_halving_math():
@@ -374,6 +378,10 @@ def test_locked_plan_holds_below_the_time_exit(monkeypatch):
 # registry + lifecycle contract (guide section 2)
 # ---------------------------------------------------------------------------
 def test_registry_and_paused_docs():
+    import pytest as _pt
+    from app.strategies import OWNER_STRATEGY_IDS as _ids
+    if not {"strategy_gold_compression_bo_trail_5m"} & _ids:
+        _pt.skip("FINAL BOOK not registered - test describes the FINAL BOOK; new book has its own tests")
     import pytest as _pt
     from app.strategies import OWNER_STRATEGY_IDS as _ids
     if not _ids:

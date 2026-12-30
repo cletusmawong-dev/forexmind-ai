@@ -380,6 +380,10 @@ def test_asia_be_moves_down_for_shorts(monkeypatch):
 def test_asia_registry_and_paused_docs():
     import pytest as _pt
     from app.strategies import OWNER_STRATEGY_IDS as _ids
+    if not {"strategy_gold_compression_bo_trail_5m"} & _ids:
+        _pt.skip("FINAL BOOK not registered - test describes the FINAL BOOK; new book has its own tests")
+    import pytest as _pt
+    from app.strategies import OWNER_STRATEGY_IDS as _ids
     if not _ids:
         _pt.skip("WIPE 4 (2026-12-28): registry empty - FINAL BOOK test reactivates with the new book")
     from app.strategies import OWNER_STRATEGY_IDS, STRATEGY_CLASSES

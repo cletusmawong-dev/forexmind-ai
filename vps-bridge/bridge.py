@@ -122,6 +122,10 @@ def parse_symbol_aliases(raw):
 ALIASES = {
     "NAS100": ["NAS100", "USTEC", "US100", "NAS100.cash", "USTEC.cash", "NDX100"],
     "XAUUSD": ["XAUUSD", "GOLD", "XAUUSD.m"],
+    # NEW BOOK v2 (IMPLEMENTATION_GUIDE-2 section 2): canonical US100/BTCUSD;
+    # exact broker name resolves first, these are the fallbacks.
+    "US100": ["US100", "USTEC", "USTEC.cash", "NAS100", "NAS100.cash", "NDX100"],
+    "BTCUSD": ["BTCUSD", "BTCUSD.cash", "BTCUSD.m", "BTC/USD"],
 }
 
 # env-configurable broker suffixes (SS29): set e.g.
@@ -539,7 +543,7 @@ def close(body: dict, x_bridge_token: Optional[str] = Header(None)):
 
 
 # app timeframe -> MT5 timeframe constant
-APP_TF = {"5M": "M5", "15M": "M15", "30M": "M30", "1H": "H1", "4H": "H4", "1D": "D1",
+APP_TF = {"1M": "M1", "5M": "M5", "15M": "M15", "30M": "M30", "1H": "H1", "4H": "H4", "1D": "D1",
           "M5": "M5", "M15": "M15", "M30": "M30", "H1": "H1", "H4": "H4", "D1": "D1"}
 
 
