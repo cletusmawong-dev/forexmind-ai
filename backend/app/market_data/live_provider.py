@@ -185,6 +185,7 @@ class LiveProvider(MarketDataProvider):
             df = df.rename(columns={"open": "open", "high": "high", "low": "low", "close": "close"})[["open", "high", "low", "close"]]
             df = df.apply(pd.to_numeric, errors="coerce")
             df["volume"] = 0.0
+            df.attrs["feed"] = "proxy"   # non-broker feed (QQQ etc) - R15 must never run on this
             return df
         except Exception:
             return None
@@ -293,6 +294,7 @@ class LiveProvider(MarketDataProvider):
         df = df[["open", "high", "low", "close", "volume"]].apply(pd.to_numeric, errors="coerce")
         df = df.dropna(subset=["open", "high", "low", "close"])
         self._mt5_ok_ts = time.time()
+        df.attrs["feed"] = "broker"   # OWNER DIRECTIVE 2026-12-30: R15 may only
         return df if len(df) else None
 
     def data_source(self) -> str:

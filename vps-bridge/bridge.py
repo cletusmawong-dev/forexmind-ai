@@ -361,12 +361,26 @@ def execute(order: OrderIn, x_bridge_token: Optional[str] = Header(None)):
                   int(getattr(info, "trade_freeze_level", 0) or 0)) \
               * float(getattr(info, "point", 0.0) or 0.0)
         if stl > 0:
+            sl_orig = req["sl"]
             if req["sl"] and abs(req["price"] - req["sl"]) < stl:
                 req["sl"] = _norm(req["price"] - stl * 1.15 if is_buy
                                   else req["price"] + stl * 1.15)
             if req["tp"] and abs(req["tp"] - req["price"]) < stl:
                 req["tp"] = _norm(req["price"] + stl * 1.15 if is_buy
                                   else req["price"] - stl * 1.15)
+            # OWNER DIRECTIVE 2026-12-30 (#3): a wider stop at the same lots
+            # would risk MORE than intended - rescale lots so the dollar
+            # risk stays exactly what was computed (orig_dist/new_dist).
+            if req["sl"] and sl_orig and abs(req["sl"] - sl_orig) > 1e-12:
+                _od, _nd = abs(req["price"] - sl_orig), abs(req["price"] - req["sl"])
+                if _od > 0 and _nd > _od:
+                    _scaled = normalize_lots(symbol, order.lots * (_od / _nd))
+                    if _scaled < (getattr(info, "volume_min", 0.01) or 0.01):
+                        raise HTTPException(400, (
+                            f"stop auto-fit widened SL {sl_orig}->{req['sl']}; even the "
+                            f"minimum lot {_scaled} would exceed the intended risk - "
+                            "skipping per the risk rule (never exceed intended $ risk)"))
+                    req["volume"] = _scaled
         res = mt5.order_send(req)
         _requote = getattr(mt5, "TRADE_RETCODE_REQUOTE", 10004)
         _price_off = getattr(mt5, "TRADE_RETCODE_PRICE_OFF", 10021)
@@ -526,6 +540,80 @@ def partial_close(body: PartialCloseIn, x_bridge_token: Optional[str] = Header(N
     return {"ok": True, "ticket": body.ticket, "closed_volume": vol,
             "remaining_volume": round(float(p.volume) - vol, 8),
             "closes_full": closes_full, "price": res.price}
+
+
+@app.post("/pending")
+def pending_order(body: dict, x_bridge_token: Optional[str] = Header(None)):
+    """PLACE a pending LIMIT order (trade manager, IMPLEMENTATION_GUIDE-2
+    section 4). Body: signal_id, symbol(app market), direction, lots,
+    limit_price, sl, tp(optional). GTC - expiry/cancel is the MANAGER's
+    job (restart-safe, persisted in the signal doc)."""
+    _auth(x_bridge_token)
+    symbol = resolve_symbol(str(body.get("symbol") or ""))
+    is_buy = str(body.get("direction") or "").upper() == "BUY"
+    price = float(body.get("limit_price") or 0)
+    if price <= 0:
+        raise HTTPException(422, "limit_price missing")
+    with _mt5_lock:
+        _ensure()
+        info = mt5.symbol_info(symbol)
+        if info is None:
+            raise HTTPException(404, f"symbol_info failed for {symbol}")
+        if not info.visible:
+            mt5.symbol_select(symbol, True)
+        digits = int(getattr(info, "digits", 5) or 5)
+
+        def _n(px: float) -> float:
+            return round(float(px), digits)
+        req = {
+            "action": mt5.TRADE_ACTION_PENDING,
+            "symbol": symbol,
+            "volume": normalize_lots(symbol, float(body.get("lots") or 0)),
+            "type": mt5.ORDER_TYPE_BUY_LIMIT if is_buy else mt5.ORDER_TYPE_SELL_LIMIT,
+            "price": _n(price),
+            "sl": _n(float(body.get("sl") or 0.0)),
+            "tp": _n(float(body.get("tp") or 0.0)),
+            "deviation": 30,
+            "magic": int(body.get("magic") or MAGIC_DEFAULT),
+            "comment": str(body.get("signal_id") or "")[:31],
+            "type_time": mt5.ORDER_TIME_GTC,
+            "type_filling": _filling_mode(symbol),
+        }
+        res = mt5.order_send(req)
+    if res is None or res.retcode != mt5.TRADE_RETCODE_DONE:
+        raise HTTPException(400, f"pending failed: {res.comment if res else mt5.last_error()} "
+                                 f"(retcode {getattr(res, 'retcode', None)})")
+    return {"ok": True, "ticket": res.order, "price": _n(price),
+            "volume": req["volume"], "sl": req["sl"], "tp": req["tp"]}
+
+
+@app.post("/cancel_order")
+def cancel_order(body: dict, x_bridge_token: Optional[str] = Header(None)):
+    """REMOVE a pending order by ticket (manager expiry / SL-touched cancel)."""
+    _auth(x_bridge_token)
+    ticket = int(body.get("ticket") or 0)
+    with _mt5_lock:
+        _ensure()
+        req = {"action": mt5.TRADE_ACTION_REMOVE, "order": ticket}
+        res = mt5.order_send(req)
+    if res is None or res.retcode != mt5.TRADE_RETCODE_DONE:
+        raise HTTPException(400, f"cancel failed: {res.comment if res else mt5.last_error()}")
+    return {"ok": True, "cancelled": ticket}
+
+
+@app.get("/orders")
+def orders(x_bridge_token: Optional[str] = Header(None)):
+    """Pending orders snapshot (manager fill/cancel detection)."""
+    _auth(x_bridge_token)
+    with _mt5_lock:
+        _ensure()
+        os_ = mt5.orders_get() or []
+    return {"orders": [{"ticket": o.ticket, "symbol": o.symbol,
+                        "type": "BUY_LIMIT" if o.type == mt5.ORDER_TYPE_BUY_LIMIT
+                                else ("SELL_LIMIT" if o.type == mt5.ORDER_TYPE_SELL_LIMIT else str(o.type)),
+                        "volume_initial": o.volume_initial, "price_open": o.price_open,
+                        "sl": o.sl, "tp": o.tp, "comment": o.comment,
+                        "magic": o.magic, "time_setup": o.time_setup} for o in os_]}
 
 
 @app.get("/positions")

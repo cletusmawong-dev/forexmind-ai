@@ -192,6 +192,7 @@ async def live_loop():
     last_learning = 0.0
     last_research_engine = 0.0   # Research Intelligence upgrade (2026-10-08)
     last_portfolio_guard = 0.0   # NEW BOOK v2 $90 floating-loss close-all (guide 3.7)
+    last_trade_manager = 0.0     # NEW BOOK v2 trade manager (limit/partials/time exits)
     last_deal_sync = 0.0
     while True:
         try:
@@ -276,6 +277,14 @@ async def live_loop():
                             print(f"[deal-sync] user {uid} failed: {type(exc).__name__}: {exc}", flush=True)
             except Exception:
                 pass
+
+            if now - last_trade_manager > 30:
+                last_trade_manager = now
+                try:
+                    from .execution.trade_manager import managed_tick
+                    await asyncio.to_thread(managed_tick)
+                except Exception:
+                    pass
 
             if now - last_portfolio_guard > 60:
                 last_portfolio_guard = now

@@ -207,6 +207,19 @@ class SignalEngine:
                     if not _ckpt:
                         continue
                 df_e = self.provider.get_candles(market, eff_tf, limit=_scan_limit)
+                # OWNER DIRECTIVE 2026-12-30 (#2): R15 runs on the BROKER's
+                # M1 bars ONLY - a QQQ/other proxy trades at a different
+                # price scale, so its boundaries and stops would be wrong.
+                # No broker data -> skip the signal (never approximate).
+                if sid.startswith("strategy_r15_") \
+                        and (df_e is None or df_e.attrs.get("feed") != "broker"):
+                    last = self._tf_warn_ts.get((sid, market, eff_tf), 0)
+                    if _time.time() - last > 3600:
+                        self._log(f"{sid}: broker M1 unavailable - signal skipped "
+                                  f"(no-proxy rule, owner directive 2026-12-30).",
+                                  kind="DATA", market=market)
+                        self._tf_warn_ts[(sid, market, eff_tf)] = _time.time()
+                    continue
                 if df_e is None or len(df_e) < 300:
                     last = self._tf_warn_ts.get((sid, market, eff_tf), 0)
                     if _time.time() - last > 21600:      # one row / 6h max
@@ -474,6 +487,10 @@ class SignalEngine:
                         "rr_placeholder", "friday_flatten_utc",
                         "risk_weight", "max_spread", "max_spread_usd",
                         "skip_nfp", "probationary", "start_paused")},
+            # NEW BOOK v2 (guide-2): the trade manager reads order_type,
+            # limit_price, limit_expires_utc, flat_time_utc, input_is_m1
+            # from HERE - metadata must survive on the doc (restart-safe).
+            "metadata": dict(getattr(cand, "metadata", None) or {}),
             "dna": None,                # Signal DNA snapshot (filled right below)
             "forensics": None,          # filled automatically on completion
             "adaptive": None,           # Adaptive Quality (filled right below)

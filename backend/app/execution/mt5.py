@@ -660,6 +660,15 @@ def _strategy_entry_gates(store, user_id: str, signal: dict, market: str,
                                        DARK_VENUS_V2_GROUP, R16_R15_BASE_RISK)
     _sid = str(signal.get("strategy_id") or "")
     if _sid in NEW_BOOK_IDS:
+        _nowutc = _pd.Timestamp.now(tz="UTC")
+        if _nowutc.weekday() == 4:               # Friday cutoffs (guide section 4)
+            _hm = _nowutc.hour * 60 + _nowutc.minute
+            _cutoff = 1080 if _sid in DARK_VENUS_V2_GROUP else 1200   # 18:00 / 20:00
+            if _sid not in ("strategy_r15_noise_us100", "strategy_r15_noise_btcusd",
+                            "strategy_r3_rsi2_daily_v2") and _hm >= _cutoff:
+                return False, "FRIDAY_CUTOFF", (
+                    f"Friday {_cutoff // 60:02d}:{_cutoff % 60:02d} UTC entry cutoff "
+                    "(no new entries until the next eligible session)")
         if len(positions) >= int(PORTFOLIO_RULES["max_open_trades"]):
             return False, "PORTFOLIO_MAX_TRADES", (
                 f"{len(positions)} open positions (max "
@@ -990,6 +999,34 @@ def execute_signal(signal: dict, user_id: str) -> None:
               detail="strategy record-only (research)")
         return
 
+    # NEW BOOK v2 managed mode (owner directive 2026-12-30 #1): the trade
+    # manager owns LIMIT entries (staged -> placed -> filled -> partials/BE/
+    # time exits) and RSI2's next-daily-open entry. Market strategies (DV,
+    # R15) take the normal market path below - the manager then handles
+    # their time exits. All states live on the signal doc (restart-safe).
+    if _sdoc and _sdoc[0].get("execution") == "managed" \
+            and signal.get("strategy_id") in (
+                "strategy_r16_gold_choch_30m", "strategy_r15_noise_us100",
+                "strategy_r15_noise_btcusd", "strategy_r3_tsmom_h1_limit_v2",
+                "strategy_r3_rsi2_daily_v2", "strategy_dark_venus_fixed_h1_v2"):
+        _ot = str((signal.get("metadata") or {}).get("order_type") or "MARKET")
+        if _ot == "LIMIT":
+            if signal.get("id"):
+                store.update("signals", signal["id"], {
+                    "execution_status": "PENDING_STAGED", "managed": True})
+            _log(f"{market}: limit signal staged - the trade manager places it "
+                 f"(expiry {((signal.get('metadata') or {}).get('limit_expires_utc'))}).",
+                 market)
+            return
+        if signal.get("strategy_id") == "strategy_r3_rsi2_daily_v2":
+            if signal.get("id"):
+                store.update("signals", signal["id"], {
+                    "execution_status": "OPEN_STAGED", "managed": True})
+            _log(f"{market}: RSI2 signal staged for the next 00:00 UTC daily "
+                 "open (guide section 4).", market)
+            return
+        signal["managed_market"] = True   # DV/R15: market now, managed exits
+
     # SS22/SS26: daily walls block automatic NEW entries only - the signal was
     # already generated, recorded and notified (EXTRA SIGNAL). Never the reverse.
     try:
@@ -1260,6 +1297,15 @@ def execute_signal(signal: dict, user_id: str) -> None:
                     from ..strategies.equity_sizing_v2 import risk_for_candidate as _rfc
                     _risk_usd = float(_rfc(str(signal["strategy_id"]), market,
                                            _closed_trades_for_sizing(store, user_id)))
+                    try:
+                        _eq_now = float((bridge_get("/account", timeout=8)
+                                         or {}).get("equity") or 0.0)
+                    except Exception:
+                        _eq_now = 0.0
+                    if _risk_usd >= 30.0 - 1e-9 and 0.0 < _eq_now < 5000.0:
+                        _risk_usd = 25.0   # OWNER DIRECTIVE 2026-12-30 #5
+                        _log(f"{market}: equity < $5,000 - base risk $25 until "
+                             "balance recovers (directive #5).", market)
                     store.update("signals", signal["id"], {
                         "risk_usd_at_signal": round(_risk_usd, 2),
                         "size_multiplier": round(_risk_usd / 30.0, 4)})
@@ -1714,6 +1760,7 @@ def _apply_fill(store, signal: dict, res: dict, lots: float) -> None:
         pass
     store.update("signals", signal["id"], {
         "execution_status": "SUBMITTED", "mt5_ticket": res.get("ticket"),
+        "managed": bool(signal.get("managed_market")),
         "mt5_position_id": res.get("position_id"), "mt5_volume": res.get("volume") or lots,
         "mt5_open_price": res.get("price"),
         "mt5_symbol": res.get("symbol"),   # broker-resolved name (suffix/alias included)
