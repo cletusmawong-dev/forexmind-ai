@@ -30,7 +30,7 @@ if [[ -z "$H" ]]; then
     fi
   fi
   log "bridge DOWN - restarting forexmind-bridge"
-  systemctl restart forexmind-bridge.service || log "ERROR restart failed"
+  sudo -n systemctl restart forexmind-bridge.service || log "ERROR restart failed"
   exit 0
 fi
 
