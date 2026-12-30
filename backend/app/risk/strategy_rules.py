@@ -101,7 +101,7 @@ STRATEGY_RISK_RULES: Dict[str, Dict[str, Any]] = {
     # risk_usd_by_market/reduced feed equity_sizing_v2 via the sizing hook;
     # session windows live inside the modules (locked-backtest parity).
     "strategy_r16_gold_choch_30m": {
-        "max_spread_usd": 0.50, "scan_bars": 20000, "risk_usd": 30,
+        "max_spread_usd": 0.60, "scan_bars": 20000, "risk_usd": 30,
         "strategy_group": "combined",
         "risk_usd_by_market": {"XAUUSD": 30.0},
         "reduced_risk_usd_by_market": {"XAUUSD": 30.0},
@@ -119,19 +119,19 @@ STRATEGY_RISK_RULES: Dict[str, Dict[str, Any]] = {
         "reduced_risk_usd_by_market": {"BTCUSD": 30.0},
     },
     "strategy_r3_tsmom_h1_limit_v2": {
-        "max_spread_usd": {"XAUUSD": 0.50, "US100": 3.0, "BTCUSD": 100.0},
+        "max_spread_usd": {"XAUUSD": 0.60, "US100": 3.0, "BTCUSD": 100.0},
         "scan_bars": 6000, "risk_usd": 30, "strategy_group": "r3_v2",
         "risk_usd_by_market": {"XAUUSD": 30.0, "US100": 30.0, "BTCUSD": 30.0},
         "reduced_risk_usd_by_market": {"XAUUSD": 7.5, "US100": 7.5, "BTCUSD": 7.5},
     },
     "strategy_r3_rsi2_daily_v2": {
-        "max_spread_usd": {"XAUUSD": 0.50, "US100": 3.0, "BTCUSD": 100.0},
+        "max_spread_usd": {"XAUUSD": 0.60, "US100": 3.0, "BTCUSD": 100.0},
         "scan_bars": 600, "risk_usd": 30, "strategy_group": "r3_v2",
         "risk_usd_by_market": {"XAUUSD": 30.0, "US100": 30.0, "BTCUSD": 30.0},
         "reduced_risk_usd_by_market": {"XAUUSD": 7.5, "US100": 7.5, "BTCUSD": 7.5},
     },
     "strategy_dark_venus_fixed_h1_v2": {
-        "max_spread_usd": {"XAUUSD": 0.50, "US100": 3.0, "BTCUSD": 100.0},
+        "max_spread_usd": {"XAUUSD": 0.60, "US100": 3.0, "BTCUSD": 100.0},
         "scan_bars": 4000, "risk_usd": 30, "strategy_group": "dark_venus_v2",
         "risk_usd_by_market": {"XAUUSD": 30.0, "US100": 30.0, "BTCUSD": 30.0},
         "reduced_risk_usd_by_market": {"XAUUSD": 7.5, "US100": 7.5, "BTCUSD": 7.5},
