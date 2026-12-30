@@ -96,8 +96,10 @@ def set_status(strategy_id: str, body: dict, user_id: str = Depends(get_user_id)
     execution = body.get("execution", "__absent__")
     if status is not None and status not in ("ACTIVE", "PAUSED", "DISABLED"):
         raise HTTPException(422, "status must be ACTIVE, PAUSED or DISABLED")
-    if execution != "__absent__" and execution not in ("live", "record_only", None):
-        raise HTTPException(422, "execution must be 'live', 'record_only' or null (= live)")
+    if execution != "__absent__" and execution not in (
+            "live", "record_only", "managed", None):
+        raise HTTPException(422, "execution must be 'live', 'record_only', "
+                                 "'managed' (NEW BOOK trade manager) or null (= live)")
     if entry_tf != "__absent__" and entry_tf is not None:
         try:
             allowed = allowed_entry_tfs(get_strategy(strategy_id))
