@@ -54,7 +54,7 @@ from .gold_ny_orb import GoldNYORBStrategy            # noqa: F401
 # GOLDASIA is the SAME id as the old module - the owner's v1.1 (skip-NFP)
 # file supersedes the old v1.0 per the package. The old six modules above
 # stay UNREGISTERED so historical signals/journal keep their meaning.
-from .gold_compression_bo_trail_5m import GoldCompressionBOTrail5MStrategy
+from .gold_compression_bo_trail_5m import GoldCompressionBOTrail5MStrategy  # noqa: F401 (unregistered - wipe 4)
 from .gold_asia_range_bo import GoldAsiaRangeBOStrategy
 from .gold_ny_trendday_orb_trail import GoldNYTrendDayORBTrailStrategy
 from .gold_box_bo import GoldBoxBOStrategy
@@ -62,27 +62,18 @@ from .usdjpy_prior_week_bo import USDJPYPriorWeekBOStrategy
 from .fx_eod_trend_fade import FXEODTrendFadeStrategy
 from .usdjpy_london_trend_cont import USDJPYLondonTrendContStrategy
 
-# canonical registry ids - the tests assert against THIS (single source of
-# truth, so adding a strategy never means re-pinning eight files)
-OWNER_STRATEGY_IDS = frozenset({
-    GoldCompressionBOTrail5MStrategy.id,
-    GoldAsiaRangeBOStrategy.id,
-    GoldNYTrendDayORBTrailStrategy.id,
-    GoldBoxBOStrategy.id,
-    USDJPYPriorWeekBOStrategy.id,
-    FXEODTrendFadeStrategy.id,
-    USDJPYLondonTrendContStrategy.id,
-})
+# OWNER WIPE 4 (2026-12-28): the owner removed the entire FINAL BOOK to code
+# a new strategy ("delete all the strategies ... I am coding a new one").
+# The registry is intentionally EMPTY: nothing is scanned, nothing generates
+# signals, nothing can trade. ensure_strategy_docs() purges every strategies/
+# + strategy_versions/ + version_events/ doc from the database on boot;
+# signal/journal history is NOT touched (plain strings). The seven FINAL BOOK
+# modules stay imported-but-UNREGISTERED above purely so historical records
+# keep their meaning; they never run. Re-adding = a registry entry below
+# (or registering the NEW strategy the owner is coding).
+OWNER_STRATEGY_IDS = frozenset()
 
-STRATEGY_CLASSES: Dict[str, Type[BaseStrategy]] = {
-    GoldCompressionBOTrail5MStrategy.id: GoldCompressionBOTrail5MStrategy,
-    GoldAsiaRangeBOStrategy.id: GoldAsiaRangeBOStrategy,
-    GoldNYTrendDayORBTrailStrategy.id: GoldNYTrendDayORBTrailStrategy,
-    GoldBoxBOStrategy.id: GoldBoxBOStrategy,
-    USDJPYPriorWeekBOStrategy.id: USDJPYPriorWeekBOStrategy,
-    FXEODTrendFadeStrategy.id: FXEODTrendFadeStrategy,
-    USDJPYLondonTrendContStrategy.id: USDJPYLondonTrendContStrategy,
-}
+STRATEGY_CLASSES: Dict[str, Type[BaseStrategy]] = {}
 
 _INSTANCES: Dict[str, BaseStrategy] = {}
 

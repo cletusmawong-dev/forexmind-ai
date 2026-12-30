@@ -116,6 +116,10 @@ def _fire_frames():
 def test_activation_gate_runs_the_registered_strategies(tmp_path, monkeypatch):
     """The doc-status gate machinery: a PAUSED registered strategy never
     scans; an ACTIVE one does."""
+    import pytest as _pt
+    from app.strategies import OWNER_STRATEGY_IDS as _ids
+    if not _ids:
+        _pt.skip("WIPE 4 (2026-12-28): registry empty - gate test reactivates with the new book")
     from app.db.store import LocalStore
     from app.learning import versions as vc
     store = LocalStore(str(tmp_path / "db.json"))
@@ -262,6 +266,10 @@ def _fire_frames():
 def test_activation_gate_runs_the_registered_strategies(tmp_path, monkeypatch):
     """The doc-status gate machinery: a PAUSED registered strategy never
     scans; an ACTIVE one does."""
+    import pytest as _pt
+    from app.strategies import OWNER_STRATEGY_IDS as _ids
+    if not _ids:
+        _pt.skip("WIPE 4 (2026-12-28): registry empty - gate test reactivates with the new book")
     from app.db.store import LocalStore
     from app.learning import versions as vc
     store = LocalStore(str(tmp_path / "db.json"))

@@ -206,7 +206,8 @@ def test_owner_note_registry_contract():
     # (the MRMS/Pullback/Sweep modules stay on disk UNREGISTERED)
     from app.strategies import OWNER_STRATEGY_IDS, STRATEGY_CLASSES
     assert set(STRATEGY_CLASSES) == set(OWNER_STRATEGY_IDS)
-    assert len(OWNER_STRATEGY_IDS) == 7
+    # WIPE 4 (2026-12-28): the FINAL BOOK was removed - the owner is coding a
+    # new strategy. The count pin moves to the new book's own tests.
     assert not ({"strategy_mrms_scalper", "strategy_pullback_trend",
                  "strategy_liquidity_sweep"} & set(STRATEGY_CLASSES))
 
@@ -233,7 +234,10 @@ def test_backtests_run_and_use_the_declared_rrs():
     import sys as _sys
     _sys.path.insert(0, _os.path.dirname(__file__))
     from strategy_harness import synth_frame
-    from app.strategies import all_strategies
+    from app.strategies import all_strategies, OWNER_STRATEGY_IDS as _ids
+    import pytest as _pt
+    if not _ids:
+        _pt.skip("WIPE 4 (2026-12-28): registry empty - reactivates with the new book")
     for sid in sorted(all_strategies()):
         s = all_strategies()[sid]
         trades = s.backtest(synth_frame(abs(hash(sid)) % 500), max_hold_bars=100)

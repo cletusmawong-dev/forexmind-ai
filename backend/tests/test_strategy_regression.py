@@ -29,6 +29,10 @@ FIXTURE = (pathlib.Path(__file__).parent / "fixtures"
 
 @pytest.mark.skipif(not FIXTURE.exists(), reason="baseline fixture missing")
 def test_strategy_behaviour_unchanged_since_baseline():
+    import pytest as _pt
+    from app.strategies import OWNER_STRATEGY_IDS as _ids
+    if not _ids:
+        _pt.skip("WIPE 4 (2026-12-28): registry empty - baseline reactivates with the new book")
     baseline = json.loads(FIXTURE.read_text())["snapshot"]
     # build the live snapshot in a FRESH interpreter: the harness must never
     # see in-process test pollution (module-level state machines in dormant

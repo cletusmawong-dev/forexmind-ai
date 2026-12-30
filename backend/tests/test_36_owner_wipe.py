@@ -25,6 +25,10 @@ THE_BOOK = {
 
 
 def test_registry_has_exactly_the_owner_seven():
+    import pytest as _pt
+    from app.strategies import OWNER_STRATEGY_IDS as _ids
+    if not _ids:
+        _pt.skip("WIPE 4 (2026-12-28): registry empty - FINAL BOOK test reactivates with the new book")
     """The FINAL BOOK (2026-11-17 package, all live 2026-11-22)."""
     from app.strategies import OWNER_STRATEGY_IDS, all_strategies, STRATEGY_CLASSES
     assert set(STRATEGY_CLASSES) == set(OWNER_STRATEGY_IDS) == THE_BOOK
@@ -32,6 +36,10 @@ def test_registry_has_exactly_the_owner_seven():
 
 
 def test_boot_purges_all_unregistered_docs(tmp_path, monkeypatch):
+    import pytest as _pt
+    from app.strategies import OWNER_STRATEGY_IDS as _ids
+    if not _ids:
+        _pt.skip("WIPE 4 (2026-12-28): registry empty - FINAL BOOK test reactivates with the new book")
     from app.db.store import LocalStore
     from app.learning import versions as vc
     store = LocalStore(str(tmp_path / "db.json"))
@@ -97,7 +105,9 @@ def test_strategies_api_returns_the_owner_seven():
             assert r.status_code == 200
             rows = r.json()["strategies"]
             from app.strategies import OWNER_STRATEGY_IDS
-            assert {x["id"] for x in rows} == set(OWNER_STRATEGY_IDS) == THE_BOOK
+            assert {x["id"] for x in rows} == set(OWNER_STRATEGY_IDS)
+            if OWNER_STRATEGY_IDS:   # WIPE 4 (2026-12-28): registry empty until
+                assert set(OWNER_STRATEGY_IDS) == THE_BOOK   # the new book lands
     finally:
         # never leak the override into other test files (full-suite isolation)
         app.dependency_overrides.pop(get_user_id, None)

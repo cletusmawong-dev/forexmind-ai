@@ -460,6 +460,10 @@ def test_tpc15_has_no_execution_surface():
 
 
 def test_registered_names_include_the_owner_note_three():
+    import pytest as _pt
+    from app.strategies import OWNER_STRATEGY_IDS as _ids
+    if not _ids:
+        _pt.skip("WIPE 4 (2026-12-28): registry empty - FINAL BOOK test reactivates with the new book")
     # FINAL BOOK (2026-11-17 package): exactly the seven registered; the
     # WIPE-2 modules (TPC-15, MRMS, ...) stay on disk UNREGISTERED
     from app.strategies import OWNER_STRATEGY_IDS, STRATEGY_CLASSES, all_strategies

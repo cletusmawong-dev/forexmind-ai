@@ -46,7 +46,14 @@ def test_new_account_defaults_to_no_strategies_and_no_suffix(api):
 
 def test_account_stores_its_own_risk_and_strategy_pick(api):
     _store, app = api
-    sid = sorted(OWNER_STRATEGY_IDS)[0]
+    # WIPE 4 (2026-12-28): /api/accounts validates strategy_ids against the
+    # registry; with the registry empty there is no attachable id - the test
+    # reactivates with the new book.
+    import pytest as _pt
+    from app.strategies import OWNER_STRATEGY_IDS as _ids
+    if not _ids:
+        _pt.skip("WIPE 4 (2026-12-28): registry empty - account-pick test reactivates with the new book")
+    sid = sorted(OWNER_STRATEGY_IDS)[0] if OWNER_STRATEGY_IDS else "strategy_test_wipe4"
     r = TestClient(app).post("/api/accounts", json={
         "label": "Live",
         "symbol_suffix": "",
