@@ -146,7 +146,7 @@ settings = Settings()
 # feed (2026-10-25): candles come straight from the broker CFD (USTEC/US100
 # aliases on the bridge), not the old loose QQQ proxy. The Aqua account
 # allows index CFDs - owner directive: scan + trade NAS100.
-_markets = ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "NAS100", "US100"]
+_markets = ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "NAS100", "US100", "BTCUSD"]
 INITIAL_MARKETS = _markets + ([m.lstrip("+") for m in os.getenv("MARKETS_EXTRA", "").split(",") if m] if os.getenv("MARKETS_EXTRA") else [])
 
 # The full market catalog a user can pick from (Settings -> Allowed markets).

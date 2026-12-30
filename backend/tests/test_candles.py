@@ -42,8 +42,8 @@ def test_record_dedup_and_history():
 def test_unknown_market_ignored():
     candle_store._mem.clear(); candle_store._hydrated.clear()
     t = 1700000000 - (1700000000 % 900)
-    assert candle_store.record("BTCUSD", _df([t])) == 0
-    assert candle_store.history("BTCUSD") == []
+    assert candle_store.record("NOPEUSD", _df([t])) == 0   # BTCUSD is a real market since the v2 book
+    assert candle_store.history("NOPEUSD") == []
 
 
 def test_stats_shape():

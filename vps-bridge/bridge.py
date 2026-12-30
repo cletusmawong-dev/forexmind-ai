@@ -353,7 +353,29 @@ def execute(order: OrderIn, x_bridge_token: Optional[str] = Header(None)):
             "type_time": mt5.ORDER_TIME_GTC,
             "type_filling": _filling_mode(symbol),
         }
+        # HARDENING 2026-12-28 (owner: "no trade refused"): broker minimum
+        # stop/freeze distance - if SL/TP sits inside it, push it to 1.15x
+        # the minimum on the CORRECT side. Levels keep their direction and
+        # meaning; the alternative is a guaranteed 10016 refusal.
+        stl = max(int(getattr(info, "trade_stops_level", 0) or 0),
+                  int(getattr(info, "trade_freeze_level", 0) or 0)) \
+              * float(getattr(info, "point", 0.0) or 0.0)
+        if stl > 0:
+            if req["sl"] and abs(req["price"] - req["sl"]) < stl:
+                req["sl"] = _norm(req["price"] - stl * 1.15 if is_buy
+                                  else req["price"] + stl * 1.15)
+            if req["tp"] and abs(req["tp"] - req["price"]) < stl:
+                req["tp"] = _norm(req["price"] + stl * 1.15 if is_buy
+                                  else req["price"] - stl * 1.15)
         res = mt5.order_send(req)
+        _requote = getattr(mt5, "TRADE_RETCODE_REQUOTE", 10004)
+        _price_off = getattr(mt5, "TRADE_RETCODE_PRICE_OFF", 10021)
+        if res is not None and res.retcode in (_requote, _price_off):
+            # transient broker state: ONE retry on a fresh tick, levels unchanged
+            tick2 = mt5.symbol_info_tick(symbol)
+            if tick2 is not None:
+                req["price"] = _norm(tick2.ask if is_buy else tick2.bid)
+                res = mt5.order_send(req)
     if res is None:
         raise HTTPException(503, f"order_send returned None: {mt5.last_error()}")
     if res.retcode != mt5.TRADE_RETCODE_DONE:

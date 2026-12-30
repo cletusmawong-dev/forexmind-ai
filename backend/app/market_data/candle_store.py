@@ -26,7 +26,7 @@ COLL = "candles"
 TF = "15M"
 KEEP = 600                      # rolling window per market (~ 6 days of 15M)
 
-MARKETS = ["EURUSD", "GBPUSD", "USDJPY", "XAUUSD", "NAS100"]
+MARKETS = ["EURUSD", "GBPUSD", "USDJPY", "XAUUSD", "NAS100", "US100", "BTCUSD"]
 
 _lock = threading.RLock()
 _mem: Dict[str, List[List[float]]] = {}     # market -> [[ts,o,h,l,c], ...] ascending
