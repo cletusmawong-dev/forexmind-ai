@@ -123,6 +123,16 @@ if [[ "$SLOT" != "1" ]]; then
   echo "    (the API container reaches the bridge on the docker host gateway)"
 fi
 echo "    (detected only - MT5, Wine and your account are left untouched)"
+WINE_USER="$(stat -c '%U' "$PREFIX" 2>/dev/null || echo "$(id -un)")"
+WINE_AS=""
+if [[ "$WINE_USER" != "$(id -un)" ]]; then
+  WINE_HOME="$(getent passwd "$WINE_USER" | cut -d: -f6)"
+  WINE_AS="sudo -u $WINE_USER -H env HOME=$WINE_HOME"
+  echo "    wine steps run as: $WINE_USER (the prefix owner)"
+fi
+wine_in_prefix() {
+  $WINE_AS env WINEPREFIX="$PREFIX" DISPLAY="$DISPLAY_VAL" WINEDEBUG=-all wine "$@"
+}
 
 echo "==> [2/7] Ensuring Windows Python inside the SAME prefix (additive only)"
 PYLIN=""
@@ -135,7 +145,8 @@ if [[ -z "$PYLIN" ]]; then
   PYVER="3.11.9"; PYFILE="python-$PYVER-amd64.exe"
   TMP="$(mktemp -d)"
   wget -q -O "$TMP/$PYFILE" "https://www.python.org/ftp/python/$PYVER/$PYFILE"
-  WINEPREFIX="$PREFIX" WINEDEBUG=-all wine "$TMP/$PYFILE" /quiet InstallAllUsers=1 \
+  chmod 755 "$TMP"; chmod 644 "$TMP/$PYFILE"
+  wine_in_prefix "$TMP/$PYFILE" /quiet InstallAllUsers=1 \
     PrependPath=1 Include_test=0 TargetDir='C:\Python311' || true
   rm -rf "$TMP"
   PYLIN="$PREFIX/drive_c/Python311/python.exe"
@@ -148,8 +159,8 @@ WYPY="C:${PYLIN#"$PREFIX/drive_c"}"
 WBRIDGE="Z:$BRIDGE_DIR/bridge.py"
 echo "    python: $PYLIN"
 
-echo "==> [3/7] Installing bridge dependencies (inside the prefix's Python)"
-WINEPREFIX="$PREFIX" WINEDEBUG=-all wine "$WYPY" -m pip install --quiet \
+echo "==> [3/7] Installing bridge dependencies (inside the prefix's Python, as $WINE_USER)"
+wine_in_prefix "$WYPY" -m pip install --quiet \
   MetaTrader5 fastapi 'uvicorn[standard]' pydantic requests
 
 echo "==> [4/7] Writing /etc/forexmind-bridge.env (token + paths)"
