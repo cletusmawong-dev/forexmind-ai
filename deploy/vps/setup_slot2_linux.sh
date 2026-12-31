@@ -6,11 +6,14 @@
 # bridge instance on :8701, auto-start on reboot, auto-reconnect, bridge
 # auto-restarts via systemd, 1-minute watchdog revives a dead slot.
 #
-# USAGE (from the repo root on the VPS):
+# USAGE (from the repo root on the VPS) - owner decision 2026-12-31: the NEW
+# terminal serves LILFISH (the LIVE Aqua 963812); the already-logged-in
+# terminal (999686) stays the PROP-firm challenge terminal on the slot-1
+# bridge (no changes there).
 #   sudo bash deploy/vps/setup_slot2_linux.sh \
-#     --login '<CHALLENGE_LOGIN>' \
+#     --login 963812 \
 #     --server 'AquaFunded-Server' \
-#     --password '<CHALLENGE_PASSWORD>' \
+#     --password '<LIVE_963812_PASSWORD>' \
 #     --bridge-host 172.18.0.1
 #
 # What it does:
@@ -140,7 +143,7 @@ for i in $(seq 1 12); do
   if curl -sf -m 8 -H "X-Bridge-Token: $TOKEN" "http://127.0.0.1:$PORT/health"; then
     echo ""
     echo "SUCCESS - slot-2 bridge is UP on :$PORT (login $LOGIN@$SERVER)."
-    echo "Next: set accounts.PROP_PASS_AQUA.broker_login in backend/config/account_profiles.yaml"
+    echo "LILFISH now routes through this terminal (broker_login 963812, yaml already set)."
     exit 0
   fi
 done
