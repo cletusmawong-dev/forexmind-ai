@@ -1333,10 +1333,64 @@ def _floor_snapshot(rt: AccountRuntime) -> Optional[float]:
 # ---------------------------------------------------------------------------
 # boot
 # ---------------------------------------------------------------------------
+def _mode_overrides_path() -> Optional[str]:
+    cfg = load_profiles()
+    sd = str((cfg or {}).get("state_dir") or "/var/lib/forexmind/state")
+    return os.path.join(sd, "mode_overrides.json")
+
+
+def apply_mode_overrides() -> Dict[str, str]:
+    """Apply persisted mode overrides (state_dir/mode_overrides.json) on top
+    of the yaml at boot. Owner-only set_mode writes this file, so an
+    emergency flip to record_only SURVIVES container restarts."""
+    applied: Dict[str, str] = {}
+    path = _mode_overrides_path()
+    try:
+        with open(path) as fh:
+            data = json.load(fh)
+    except Exception:
+        return applied
+    for name, mode in (data or {}).items():
+        rt = get_runtimes().get(name)
+        if rt is not None and mode in ("live", "record_only"):
+            rt.mode = mode
+            applied[name] = mode
+    return applied
+
+
+def set_account_mode(name: str, mode: str) -> Dict[str, Any]:
+    """Owner-only: flip an account's execution mode NOW + persist it."""
+    if mode not in ("live", "record_only"):
+        raise ValueError(f"invalid mode {mode!r}")
+    rt = get_runtimes().get(name)
+    if rt is None:
+        raise KeyError(f"unknown account {name}")
+    rt.mode = mode
+    path = _mode_overrides_path()
+    data: Dict[str, str] = {}
+    try:
+        with open(path) as fh:
+            data = json.load(fh)
+    except Exception:
+        data = {}
+    if mode == str((load_profiles().get("accounts", {}).get(name) or {}).get("execution_mode") or "record_only"):
+        data.pop(name, None)          # back to the yaml default -> drop override
+    else:
+        data[name] = mode
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as fh:
+            json.dump(data, fh)
+    except Exception:
+        pass                          # in-memory flip still took effect
+    return {"account": name, "mode": rt.mode, "persisted": bool(data.get(name) == mode)}
+
+
 def startup() -> Dict[str, Any]:
     """Boot hook: load config, build engines, run the self-check once."""
     cfg = load_profiles(force=True)
     get_runtimes(force_reload=True)
+    apply_mode_overrides()
     report = run_self_check(force=True)
     return {"accounts": {n: {"kind": r.kind, "mode": r.mode, "enabled": r.enabled,
                              "strategies": r.active_strategy_ids()}

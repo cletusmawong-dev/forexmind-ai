@@ -29,7 +29,7 @@ spread_caps_price_units:
 accounts:
   LILFISH:
     enabled: true
-    execution_mode: "record_only"       # STEP 6: start record_only until run_startup_self_check() is 0-error, then owner flips to "live"
+    execution_mode: "live"              # GO LIVE 2026-12-31 (owner order; emergency switch: POST /api/execution/set_mode)
     firm: "aqua_2step_pro"
     broker: "AquaFunded"
     broker_login: "1015613"             # the LIVE Aqua $5k account (~$5,027) - owner corrected 2026-12-31 (was 963812); NEW slot-2 terminal
@@ -144,7 +144,7 @@ accounts:
 
   PROP_PASS_AQUA:
     enabled: true
-    execution_mode: "record_only"
+    execution_mode: "live"              # GO LIVE 2026-12-31 (owner order: Phase 1, floor $4,500, target $5,500)
     firm: "aqua_2step_pro"
     broker: "AquaFunded"
     # Owner decision 2026-12-31: the ALREADY-LOGGED-IN terminal (999686) is

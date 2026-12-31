@@ -262,6 +262,25 @@ def execution_bridge_admin(body: dict, user_id: str = Depends(get_user_id)):
     return {"account": name, "path": path, "resp": rt.bpost(path, payload, timeout=45)}
 
 
+@router.post("/execution/set_mode")
+def execution_set_mode(body: dict, user_id: str = Depends(get_user_id)):
+    """OWNER-ONLY emergency switch: live <-> record_only, instant + restart-safe."""
+    if user_id != settings.owner_user_id:
+        raise HTTPException(403, "owner only")
+    from ..execution.accounts import set_account_mode, get_runtimes
+    name = str(body.get("account") or "")
+    mode = str(body.get("mode") or "")
+    try:
+        out = set_account_mode(name, mode)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    except KeyError as exc:
+        raise HTTPException(404, str(exc))
+    out["all_modes"] = {n: r.mode for n, r in get_runtimes().items()
+                        if r.enabled}
+    return out
+
+
 @router.post("/execution/preflight")
 def execution_preflight(user_id: str = Depends(get_user_id)):
     """SYMBOL + ORDER PRE-FLIGHT (owner brief item 3, NO order is sent).

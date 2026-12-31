@@ -46,7 +46,7 @@ def lilfish_rt(tmp_path) -> AccountRuntime:
     return rt
 
 
-def _snap(login: str = "963812", equity: float = 5027.0) -> dict:
+def _snap(login: str = "1015613", equity: float = 5027.0) -> dict:
     return {"balance": equity, "equity": equity, "login": login,
             "server": "AquaFunded-Server", "connected": True,
             "trade_allowed": True, "bridge_up": True}
@@ -56,16 +56,16 @@ def _snap(login: str = "963812", equity: float = 5027.0) -> dict:
 # 1. TERMINAL-LOGIN GUARD (the 999686 incident can never silently repeat)
 # ---------------------------------------------------------------------------
 def test_login_guard_mismatch_fails_closed(lilfish_rt, monkeypatch):
-    rt = lilfish_rt                      # profile expects login 963812
+    rt = lilfish_rt                      # profile expects login 1015613
     monkeypatch.setattr(rt, "account_snapshot", lambda: _snap("999686"))
     ok, why = rt.verified_terminal_login()
     assert not ok
-    assert "999686" in why and "963812" in why
+    assert "999686" in why and "1015613" in why
 
 
 def test_login_guard_match_passes(lilfish_rt, monkeypatch):
     rt = lilfish_rt
-    monkeypatch.setattr(rt, "account_snapshot", lambda: _snap("963812"))
+    monkeypatch.setattr(rt, "account_snapshot", lambda: _snap("1015613"))
     ok, why = rt.verified_terminal_login()
     assert ok and why == ""
 
@@ -159,7 +159,7 @@ def _live_engine_env(rt: AccountRuntime, monkeypatch, chk: dict) -> None:
     monkeypatch.setattr(rt, "verified_terminal_login",
                         lambda snap=None: (True, ""))
     monkeypatch.setattr(rt, "account_snapshot",
-                        lambda: _snap(rt.expected_login or "963812"))
+                        lambda: _snap(rt.expected_login or "1015613"))
     monkeypatch.setattr(rt, "resolve_broker_account", lambda: {"magic": 20260914})
     monkeypatch.setattr(rt, "open_order_risk", lambda: ([], []))
     monkeypatch.setattr(rt, "spec_for", lambda m: acc.DEFAULT_SYMBOL_SPECS[m])
@@ -275,7 +275,7 @@ def test_daily_summary_at_utc_boundary_and_reset(lilfish_rt, monkeypatch):
     rt.counters["broker_rejects"] = [{"retcode": "1"}]
     rt.last_equity = 5027.0
     sent: List[Tuple[str, str]] = []
-    monkeypatch.setattr(rt, "bget", lambda path, timeout=8: _snap("963812"))
+    monkeypatch.setattr(rt, "bget", lambda path, timeout=8: _snap("1015613"))
     import app.execution.accounts as m
     real_notify = m.settings.owner_user_id
     class FakeNotify:
