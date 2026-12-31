@@ -214,7 +214,12 @@ class AccountRuntime:
             return 0
 
     def resolve_broker_account(self) -> Optional[Dict[str, Any]]:
-        """Find this profile's trading_accounts row (its own broker login)."""
+        """Find this profile's trading_accounts row (its own broker login).
+
+        `broker_login` in the profile is authoritative (required once a firm
+        has more than one active row - e.g. the Aqua live account AND an Aqua
+        challenge account would otherwise be ambiguous -> refuse, never
+        guess)."""
         if self._account_row_checked_at and time.time() - self._account_row_checked_at < 120:
             return self.provisioned
         self._account_row_checked_at = time.time()
@@ -225,15 +230,24 @@ class AccountRuntime:
         except Exception:
             rows = []
         want_broker = str(self.acct.get("broker") or "").lower()
-        for r in rows or []:
-            if str(r.get("broker") or "").lower() != want_broker:
-                continue
-            if not r.get("is_active") or r.get("mode") == "signals_only":
-                continue
-            self.provisioned = r
-            return r
-        self.provisioned = None
-        return None
+        want_login = str(self.acct.get("broker_login") or "").strip()
+        active = [r for r in rows or []
+                  if str(r.get("broker") or "").lower() == want_broker
+                  and r.get("is_active") and r.get("mode") != "signals_only"]
+        row = None
+        if want_login:
+            for r in active:
+                if str(r.get("login") or "").strip() == want_login:
+                    row = r
+                    break
+        elif len(active) == 1:
+            row = active[0]
+        elif len(active) > 1:
+            log.error("[%s] %d active %s rows and no broker_login set in the "
+                      "profile - refusing to guess (set accounts.%s.broker_login)",
+                      self.name, len(active), want_broker, self.name)
+        self.provisioned = row
+        return row
 
     _account_row_checked_at: float = 0.0
 

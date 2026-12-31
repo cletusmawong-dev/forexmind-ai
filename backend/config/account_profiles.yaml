@@ -32,6 +32,7 @@ accounts:
     execution_mode: "record_only"       # STEP 6: start record_only until run_startup_self_check() is 0-error, then owner flips to "live"
     firm: "aqua_2step_pro"
     broker: "AquaFunded"
+    broker_login: "963812"              # the LIVE Aqua row (challenge variant gets its own login)
     account_type: "funded_5k"
     starting_balance_usd: 5000.0
     strategy_ids:
@@ -44,10 +45,9 @@ accounts:
       drawdown_type: "trailing_eod"
       static_floor_usd: 4500.0               # Initial minimum floor; the actual floor trails upward
       trailing_max_loss_usd: 500.0           # At 00:00 UTC: max(previous floor, max(balance, equity) - 500)
-      # Before first launch, enter the current maximum-loss floor shown on the Aqua dashboard,
-      # e.g. 4527.0. If null, first launch uses max(4500, max(balance, equity) - 500).
+      # Owner-confirmed 2026-12-31: current max-loss floor on the Aqua dashboard = $4,500.
       # Saved state survives restarts. A changed seed can only raise the saved floor.
-      current_floor_usd: null
+      current_floor_usd: 4500.0
       broker_daily_loss_usd: 250.0           # Aqua 5% daily loss limit
       daily_stop_usd: -150.0                 # Stop new trades at -$150 day P/L ($100 buffer)
       floating_cap_usd: 100.0                # Aqua 2% open-loss rule ($100 fixed on $5K start)
@@ -76,7 +76,9 @@ accounts:
     trade_manager_state_file: "/var/lib/forexmind/state/tm_lilfish.json"
 
   PROP_PASS:
-    enabled: true
+    # Owner decision 2026-12-31: running the AQUA challenge variant first.
+    # Flip to true (and provide a Blue Guardian login) to run BG instead.
+    enabled: false
     execution_mode: "record_only"
     firm: "blue_guardian"
     broker: "BlueGuardian"
@@ -138,7 +140,7 @@ accounts:
     trade_manager_state_file: "/var/lib/forexmind/state/tm_prop_pass.json"
 
   PROP_PASS_AQUA:
-    enabled: false
+    enabled: true
     execution_mode: "record_only"
     firm: "aqua_2step_pro"
     broker: "AquaFunded"
