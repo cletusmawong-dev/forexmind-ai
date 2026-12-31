@@ -152,6 +152,20 @@ TERM_EXE="$PREFIX/drive_c/Program Files/MetaTrader 5/terminal64.exe"
 [[ -f "$TERM_EXE" ]] || { echo "ERROR: copy failed - terminal64.exe missing"; exit 1; }
 echo "    copied: $TERM_EXE (portable data folder lives inside the install)"
 
+echo "==> [3.5/7] Copying the broker server list from terminal 1 (portable data
+    folder is fresh - without servers.dat the terminal wedges on an unknown
+    server and initialize() never returns)"
+SRC_SRV="$(find "$T1_PREFIX/drive_c/users" -name servers.dat -path '*config*' 2>/dev/null | head -1)"
+if [[ -n "$SRC_SRV" ]]; then
+  mkdir -p "$(dirname "$TERM_EXE")/config"
+  cp "$SRC_SRV" "$(dirname "$TERM_EXE")/config/servers.dat"
+  chown "$OWNER:$OWNER" "$(dirname "$TERM_EXE")/config/servers.dat"
+  echo "    copied: $SRC_SRV"
+else
+  echo "    WARNING: no servers.dat found under $T1_PREFIX/drive_c/users -"
+  echo "    if login wedges, copy it manually from terminal 1's data folder"
+fi
+
 echo "==> [4/7] Slot-$SLOT bridge service (auto-login $LOGIN@$SERVER, Restart=always)"
 sudo -E env HOME="$OWNER_HOME" bash "$REPO_DIR/vps/linux_setup.sh" \
   --token "$TOKEN" --port "$PORT" --slot "$SLOT" --service "$SERVICE" \
