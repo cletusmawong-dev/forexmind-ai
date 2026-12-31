@@ -78,10 +78,14 @@ T1_EXE="$(find "$T1_PREFIX/drive_c/Program Files" -maxdepth 5 -iname 'terminal64
 [[ -n "$T1_EXE" ]] || { echo "ERROR: terminal64.exe not found in $T1_PREFIX"; exit 1; }
 T1_DIR="$(dirname "$T1_EXE")"
 PREFIX="${PREFIX_ARG:-$OWNER_HOME/.mt5_lilfish}"
+# every wine command below (prefix init, Windows-Python install, the bridge)
+# MUST see the Xvfb display - nothing exports DISPLAY under sudo
+export DISPLAY="$DISPLAY_VAL"
+export WINEDEBUG=-all
 echo "    owner        : $OWNER ($OWNER_HOME)"
 echo "    terminal-1   : $T1_DIR (prefix $T1_PREFIX) - UNTOUCHED"
 echo "    new prefix   : $PREFIX (portable)"
-echo "    display      : $DISPLAY_VAL"
+echo "    display      : $DISPLAY_VAL (exported)"
 
 echo "==> [2/7] Persistent Xvfb $DISPLAY_VAL for the new terminal"
 cat > /etc/systemd/system/forexmind-xvfb2.service <<EOF
@@ -100,11 +104,31 @@ Restart=always
 WantedBy=multi-user.target
 EOF
 systemctl daemon-reload && systemctl enable --now forexmind-xvfb2.service >/dev/null 2>&1 || true
-sleep 1
+for i in $(seq 1 10); do
+  [[ -S "/tmp/.X11-unix/X${DISPLAY_VAL#:}" ]] && break
+  sleep 1
+done
+[[ -S "/tmp/.X11-unix/X${DISPLAY_VAL#:}" ]] \
+  || { echo "ERROR: Xvfb $DISPLAY_VAL socket missing - check journalctl -u forexmind-xvfb2"; exit 1; }
+echo "    Xvfb socket present: /tmp/.X11-unix/X${DISPLAY_VAL#:}"
 
 echo "==> [3/7] Fresh Wine prefix + COPY of the proven terminal (no GUI installer)"
-sudo -u "$OWNER" env HOME="$OWNER_HOME" WINEPREFIX="$PREFIX" WINEDEBUG=-all \
-  timeout 300 wineboot -i >/dev/null 2>&1 || true
+PREFIX_READY=""
+for attempt in 1 2 3; do
+  sudo -u "$OWNER" env HOME="$OWNER_HOME" WINEPREFIX="$PREFIX" \
+    DISPLAY="$DISPLAY_VAL" WINEDEBUG=-all timeout 420 wineboot -i >/dev/null 2>&1 || true
+  if sudo -u "$OWNER" test -f "$PREFIX/drive_c/windows/system32/kernel32.dll"; then
+    PREFIX_READY=1
+    echo "    prefix initialized (kernel32.dll present) - attempt $attempt"
+    break
+  fi
+  echo "    prefix not ready yet (attempt $attempt) - re-running wineboot"
+done
+[[ -n "$PREFIX_READY" ]] || {
+  echo "ERROR: Wine prefix failed to initialize (no kernel32.dll)."
+  echo "       Check: journalctl -u forexmind-xvfb2 -n 20 ; ls /tmp/.X11-unix/"
+  exit 1
+}
 mkdir -p "$PREFIX/drive_c/Program Files"
 rm -rf "$PREFIX/drive_c/Program Files/MetaTrader 5"
 cp -a "$T1_DIR" "$PREFIX/drive_c/Program Files/MetaTrader 5"
