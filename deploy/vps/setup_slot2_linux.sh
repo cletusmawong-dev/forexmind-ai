@@ -32,6 +32,7 @@ set -euo pipefail
 LOGIN="" ; SERVER="AquaFunded-Server" ; PASSWORD="" ; BRIDGE_HOST="172.18.0.1"
 PORT="8701" ; SLOT="2" ; TOKEN="fxm-56fc0246fa3e92351ff959c66539222989c96c7d"
 PREFIX_ARG="" ; DISPLAY_VAL=":100" ; SERVICE="forexmind-bridge-slot2"
+OWNER_ARG="" ; T1_PREFIX_ARG=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --login)       LOGIN="$2"; shift 2 ;;
@@ -44,6 +45,8 @@ while [[ $# -gt 0 ]]; do
     --token)       TOKEN="$2"; shift 2 ;;
     --prefix)      PREFIX_ARG="$2"; shift 2 ;;
     --display)     DISPLAY_VAL="$2"; shift 2 ;;
+    --owner)       OWNER_ARG="$2"; shift 2 ;;
+    --t1-prefix)   T1_PREFIX_ARG="$2"; shift 2 ;;
     *) echo "unknown arg $1"; exit 1 ;;
   esac
 done
@@ -56,21 +59,33 @@ REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 echo "==> [1/7] Resolving the REAL MT5 owner + terminal-1 install (never /root)"
 OWNER=""
 T1_PREFIX=""
-for pid in $(pgrep -x wineserver 2>/dev/null || true); do
-  ENV_FILE="/proc/$pid/environ"
-  [[ -r "$ENV_FILE" ]] || continue
-  P="$(tr '\0' '\n' < "$ENV_FILE" 2>/dev/null | grep '^WINEPREFIX=' | cut -d= -f2- || true)"
-  U="$(stat -c '%U' "/proc/$pid" 2>/dev/null || true)"
-  if [[ -n "$P" ]]; then T1_PREFIX="$P"; OWNER="${OWNER:-$U}"; break; fi
-done
+if [[ -n "$OWNER_ARG" && -n "$T1_PREFIX_ARG" ]]; then
+  # explicit pin (recommended): no auto-detection guessing
+  OWNER="$OWNER_ARG" ; T1_PREFIX="$T1_PREFIX_ARG"
+else
+  for pid in $(pgrep -x wineserver 2>/dev/null || true); do
+    ENV_FILE="/proc/$pid/environ"
+    [[ -r "$ENV_FILE" ]] || continue
+    U="$(stat -c '%U' "/proc/$pid" 2>/dev/null || true)"
+    [[ "$U" == "root" ]] && continue          # leftover junk wineservers (failed v1) - skip
+    P="$(tr '\0' '\n' < "$ENV_FILE" 2>/dev/null | grep '^WINEPREFIX=' | cut -d= -f2- || true)"
+    case "$P" in /root/*) continue ;; esac
+    if [[ -n "$P" ]]; then T1_PREFIX="$P"; OWNER="${OWNER:-$U}"; break; fi
+  done
+fi
 [[ -n "$OWNER" ]] || OWNER="$(logname 2>/dev/null || echo "${SUDO_USER:-forexmind}")"
+[[ "$OWNER" == "root" ]] && OWNER="forexmind"   # this box: MT5 runs as forexmind
 OWNER_HOME="$(getent passwd "$OWNER" | cut -d: -f6)"
 [[ -n "$OWNER_HOME" ]] || { echo "ERROR: no home for user '$OWNER'"; exit 1; }
-[[ "$OWNER" == "root" ]] && { echo "ERROR: MT5 owner resolved to root - aborting (run as the MT5 user via sudo)"; exit 1; }
 if [[ -z "$T1_PREFIX" ]]; then
-  for d in "$OWNER_HOME/.wine" "$OWNER_HOME"/.wine-*; do
+  for d in "$OWNER_HOME/.mt5" "$OWNER_HOME"/.mt5-* "$OWNER_HOME/.wine" "$OWNER_HOME"/.wine-*; do
     [[ -d "$d" ]] && T1_PREFIX="$d" && break
   done
+fi
+T1_EXE="$(find "$T1_PREFIX/drive_c/Program Files" -maxdepth 5 -iname 'terminal64.exe' 2>/dev/null | head -1)"
+if [[ -z "$T1_EXE" && -n "$OWNER_ARG" && -z "$T1_PREFIX_ARG" ]]; then
+  echo "ERROR: no terminal64.exe under $T1_PREFIX - rerun with --t1-prefix <path>"
+  exit 1
 fi
 [[ -n "$T1_PREFIX" && -d "$T1_PREFIX" ]] || { echo "ERROR: terminal-1 Wine prefix not found under $OWNER_HOME"; exit 1; }
 T1_DIR="$(find "$T1_PREFIX/drive_c/Program Files" -maxdepth 3 -type d -iname 'MetaTrader 5*' 2>/dev/null | head -1)"
