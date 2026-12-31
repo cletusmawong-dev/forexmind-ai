@@ -253,9 +253,11 @@ def test_profile_yaml_and_startup_validation(tmp_path):
         assert not rep.ok
         assert any(x.name == "firm:PROP_PASS_AQUA" for x in rep.errors)
 
-    # Shared state files are rejected.
+    # Shared state files are rejected (the shipped config runs PROP_PASS_AQUA,
+    # owner 2026-12-31 - enable PROP_PASS too so the duplicate is checked).
     c = copy.deepcopy(cfg)
     c["accounts"]["PROP_PASS_AQUA"]["enabled"] = True
+    c["accounts"]["PROP_PASS"]["enabled"] = True
     c["accounts"]["PROP_PASS_AQUA"]["phase_state_file"] = c["accounts"]["PROP_PASS"]["phase_state_file"]
     assert not check(c).ok
 

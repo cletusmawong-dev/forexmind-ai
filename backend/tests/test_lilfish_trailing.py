@@ -215,10 +215,17 @@ def test_funded_blue_guardian_keeps_static_rules():
 def test_startup_validates_live_trailing_profile(profiles, tmp_path):
     rep = check(profiles, tmp_path)
     assert rep.ok, rep.errors
-    assert any(w.name == "floor_seed:LILFISH" for w in rep.warnings)
+    # shipped config (owner 2026-12-31): dashboard floor seed 4500.0 set ->
+    # no null-seed warning; the warning path is exercised below with null
+    assert not any(w.name == "floor_seed:LILFISH" for w in rep.warnings)
     # Startup validation must not create or initialize the risk state.
     path = Path(profiles["accounts"]["LILFISH"]["risk_state_file"])
     assert not path.exists()
+
+    null_seed = copy.deepcopy(profiles)
+    null_seed["accounts"]["LILFISH"]["risk_config"]["current_floor_usd"] = None
+    rep = check(null_seed, tmp_path)
+    assert rep.ok and any(w.name == "floor_seed:LILFISH" for w in rep.warnings)
 
     profiles["accounts"]["LILFISH"]["risk_config"]["current_floor_usd"] = 4527.0
     rep = check(profiles, tmp_path)
@@ -233,7 +240,9 @@ def test_startup_validates_live_trailing_profile(profiles, tmp_path):
         lambda a: a.pop("risk_state_file"),
         lambda a: a.update(firm="blue_guardian"),
         lambda a: a.update(risk_state_file=a["trade_manager_state_file"]),
-        lambda a: a.update(risk_state_file=profiles["accounts"]["PROP_PASS"]["phase_state_file"]),
+        # PROP_PASS is disabled in the shipped config (owner 2026-12-31) -
+        # collide against the ENABLED aqua-challenge variant's state file
+        lambda a: a.update(risk_state_file=profiles["accounts"]["PROP_PASS_AQUA"]["phase_state_file"]),
     ]
     for mutate in mutations:
         c = copy.deepcopy(profiles)
