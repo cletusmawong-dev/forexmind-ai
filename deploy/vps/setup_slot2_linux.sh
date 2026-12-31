@@ -166,6 +166,17 @@ else
   echo "    if login wedges, copy it manually from terminal 1's data folder"
 fi
 
+echo "==> [3.6/7] First-run SETTLE: run the copied terminal once, alone, so it
+    finishes indicator recompile + LiveUpdate in peace (the bridge respawning
+    it mid-chores is what wedges the login)"
+sudo -u "$OWNER" env HOME="$OWNER_HOME" WINEPREFIX="$PREFIX" \
+  DISPLAY="$DISPLAY_VAL" WINEDEBUG=-all \
+  nohup wine "$TERM_EXE" /portable >/dev/null 2>&1 &
+echo "    settling 180s (one-time; the terminal updates itself and goes idle)"
+sleep 180
+pkill -f "$PREFIX" 2>/dev/null || true
+sleep 3
+
 echo "==> [4/7] Slot-$SLOT bridge service (auto-login $LOGIN@$SERVER, Restart=always)"
 sudo -E env HOME="$OWNER_HOME" bash "$REPO_DIR/vps/linux_setup.sh" \
   --token "$TOKEN" --port "$PORT" --slot "$SLOT" --service "$SERVICE" \
