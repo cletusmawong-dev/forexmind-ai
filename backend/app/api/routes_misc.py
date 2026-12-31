@@ -236,6 +236,32 @@ def execution_heartbeat(user_id: str = Depends(get_user_id)):
     return {"accounts": [rt.heartbeat() for rt in enabled_runtimes()]}
 
 
+_BRIDGE_GET_PATHS = {"/health", "/account", "/orders", "/positions"}
+_BRIDGE_POST_PATHS = {"/login"}
+
+
+@router.post("/execution/bridge_admin")
+def execution_bridge_admin(body: dict, user_id: str = Depends(get_user_id)):
+    """OWNER-ONLY remote relay to an account's OWN bridge (no SSH needed).
+
+    body: {"account": "LILFISH", "path": "/login" | "/health" | ...,
+           "payload": {...}?} - path whitelist, payload never logged."""
+    if user_id != settings.owner_user_id:
+        raise HTTPException(403, "owner only")
+    from ..execution.accounts import get_runtimes
+    name = str(body.get("account") or "")
+    rt = get_runtimes().get(name)
+    if rt is None:
+        raise HTTPException(404, f"unknown account {name}")
+    path = str(body.get("path") or "/health")
+    payload = body.get("payload") or {}
+    if body.get("method", "POST") == "GET" or path in _BRIDGE_GET_PATHS:
+        return {"account": name, "path": path, "resp": rt.bget(path, timeout=20)}
+    if path not in _BRIDGE_POST_PATHS:
+        raise HTTPException(422, "path not allowed (whitelist)")
+    return {"account": name, "path": path, "resp": rt.bpost(path, payload, timeout=45)}
+
+
 @router.post("/execution/preflight")
 def execution_preflight(user_id: str = Depends(get_user_id)):
     """SYMBOL + ORDER PRE-FLIGHT (owner brief item 3, NO order is sent).
