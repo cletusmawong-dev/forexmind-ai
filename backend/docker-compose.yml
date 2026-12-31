@@ -17,6 +17,13 @@ services:
       - PORT=8000            # Render injects its own; compose pins 8000
     ports:
       - "8000:8000"
+    volumes:
+      # account profiles: hot-reloaded by the runtime when edited
+      - ./config:/app/config
+      # persistent per-account engine state (Lilfish trailing floor, prop
+      # phases, trade-manager books) - MUST survive restarts/rebuilds.
+      # The container runs as uid 10001 (fxm): chown the host dir to 10001.
+      - /var/lib/forexmind/state:/var/lib/forexmind/state
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c",
