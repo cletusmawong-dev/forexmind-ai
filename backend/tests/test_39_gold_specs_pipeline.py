@@ -120,6 +120,9 @@ def test_activation_gate_runs_the_registered_strategies(tmp_path, monkeypatch):
     from app.db.store import LocalStore
     from app.learning import versions as vc
     from app.strategies import OWNER_STRATEGY_IDS as _ids
+    import pytest as _pt
+    if not _ids:
+        _pt.skip("WIPE 5: registry empty - gate test reactivates with the next book")
     store = LocalStore(str(tmp_path / "db.json"))
     monkeypatch.setattr(vc, "get_store", lambda: store)
     vc.ensure_strategy_docs()
@@ -273,6 +276,9 @@ def test_activation_gate_runs_the_registered_strategies(tmp_path, monkeypatch):
     from app.db.store import LocalStore
     from app.learning import versions as vc
     from app.strategies import OWNER_STRATEGY_IDS as _ids
+    import pytest as _pt
+    if not _ids:
+        _pt.skip("WIPE 5: registry empty - gate test reactivates with the next book")
     store = LocalStore(str(tmp_path / "db.json"))
     monkeypatch.setattr(vc, "get_store", lambda: store)
     vc.ensure_strategy_docs()

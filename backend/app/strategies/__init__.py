@@ -71,38 +71,25 @@ from .usdjpy_london_trend_cont import USDJPYLondonTrendContStrategy
 # modules stay imported-but-UNREGISTERED above purely so historical records
 # keep their meaning; they never run. Re-adding = a registry entry below
 # (or registering the NEW strategy the owner is coding).
-# ---- NEW BOOK v2 (owner IMPLEMENTATION_GUIDE-2.md 2026-12-28): THREE
-# strategies implemented as SIX modules + one sizing helper:
-#   1. Combined      = R16 gold CHoCH (30M) + R15 noise boundary (US100, BTC on M1)
-#   2. R3 v2         = TSMOM H1 limit + RSI2 daily (shared equity curve)
-#   3. Dark Venus v2 = fixed H1
-# The v1 r3/dark-venus modules were superseded and are NOT present; their ids
-# must never be re-registered (legacy, guide section 1). equity_sizing_v2 is
-# a helper, NOT a strategy - never register it.
-from .r16_gold_choch_30m import GoldCHoCH30m
-from .r15_noise_us100 import NoiseBoundaryUS100
-from .r15_noise_btcusd import NoiseBoundaryBTCUSD
-from .r3_tsmom_h1_limit_v2 import R3TsmomH1LimitV2
-from .r3_rsi2_daily_v2 import R3Rsi2DailyV2
-from .dark_venus_fixed_h1_v2 import DarkVenusFixedV2
+# OWNER WIPE 5 (2026-12-30): the owner wiped the ENTIRE app (strategies +
+# all signal/trade history) for an experiment. The registry is intentionally
+# EMPTY: nothing is scanned, nothing generates signals, nothing can trade.
+# ensure_strategy_docs() purges every strategies/ + strategy_versions/ +
+# version_events/ doc from the database on boot; the data wipe (signals,
+# notifications, exec_events, trades) was executed directly on Supabase
+# 2026-12-30 with the owner's explicit confirmation (no backup, per owner).
+# The six v2 modules stay imported-but-UNREGISTERED below purely so they
+# remain available for the experiment; they never run while unregistered.
+from .r16_gold_choch_30m import GoldCHoCH30m                  # noqa: F401
+from .r15_noise_us100 import NoiseBoundaryUS100               # noqa: F401
+from .r15_noise_btcusd import NoiseBoundaryBTCUSD             # noqa: F401
+from .r3_tsmom_h1_limit_v2 import R3TsmomH1LimitV2            # noqa: F401
+from .r3_rsi2_daily_v2 import R3Rsi2DailyV2                   # noqa: F401
+from .dark_venus_fixed_h1_v2 import DarkVenusFixedV2          # noqa: F401
 
-OWNER_STRATEGY_IDS = frozenset({
-    GoldCHoCH30m.id,
-    NoiseBoundaryUS100.id,
-    NoiseBoundaryBTCUSD.id,
-    R3TsmomH1LimitV2.id,
-    R3Rsi2DailyV2.id,
-    DarkVenusFixedV2.id,
-})
+OWNER_STRATEGY_IDS = frozenset()
 
-STRATEGY_CLASSES: Dict[str, Type[BaseStrategy]] = {
-    GoldCHoCH30m.id: GoldCHoCH30m,
-    NoiseBoundaryUS100.id: NoiseBoundaryUS100,
-    NoiseBoundaryBTCUSD.id: NoiseBoundaryBTCUSD,
-    R3TsmomH1LimitV2.id: R3TsmomH1LimitV2,
-    R3Rsi2DailyV2.id: R3Rsi2DailyV2,
-    DarkVenusFixedV2.id: DarkVenusFixedV2,
-}
+STRATEGY_CLASSES: Dict[str, Type[BaseStrategy]] = {}
 
 _INSTANCES: Dict[str, BaseStrategy] = {}
 
