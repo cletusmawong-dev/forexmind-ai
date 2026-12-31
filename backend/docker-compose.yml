@@ -11,7 +11,11 @@
 
 services:
   api:
-    build: .
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
     env_file: .env
     environment:
       - PORT=8000            # Render injects its own; compose pins 8000

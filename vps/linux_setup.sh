@@ -18,12 +18,22 @@
 set -euo pipefail
 
 TOKEN="" ; PORT="8700" ; PREFIX_ARG="" ; DISPLAY_ARG=""
+SLOT="1" ; SERVICE="forexmind-bridge" ; LOGIN="" ; PASSWORD="" ; SERVER=""
+TERMINAL_ARG="" ; PORTABLE="1" ; BRIDGE_HOST=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --token)   TOKEN="$2"; shift 2 ;;
-    --port)    PORT="$2"; shift 2 ;;
-    --prefix)  PREFIX_ARG="$2"; shift 2 ;;
-    --display) DISPLAY_ARG="$2"; shift 2 ;;
+    --token)    TOKEN="$2"; shift 2 ;;
+    --port)     PORT="$2"; shift 2 ;;
+    --prefix)   PREFIX_ARG="$2"; shift 2 ;;
+    --display)  DISPLAY_ARG="$2"; shift 2 ;;
+    --slot)     SLOT="$2"; shift 2 ;;
+    --service)  SERVICE="$2"; shift 2 ;;
+    --login)    LOGIN="$2"; shift 2 ;;
+    --password) PASSWORD="$2"; shift 2 ;;
+    --server)   SERVER="$2"; shift 2 ;;
+    --terminal) TERMINAL_ARG="$2"; shift 2 ;;
+    --bridge-host) BRIDGE_HOST="$2"; shift 2 ;;
+    --no-portable) PORTABLE="0"; shift ;;
     *) echo "unknown arg $1"; exit 1 ;;
   esac
 done
@@ -102,6 +112,10 @@ OWNER="$(stat -c '%U' "$PREFIX" 2>/dev/null || echo root)"
 echo "    Wine prefix  : $PREFIX  (owner: $OWNER)"
 echo "    MT5 terminal : $TERMINAL"
 echo "    DISPLAY      : $DISPLAY_VAL"
+if [[ "$SLOT" != "1" ]]; then
+  echo "    slot $SLOT bind: ${BRIDGE_HOST:-<MANUAL: add BRIDGE_HOST to /etc/${SERVICE}.env>}"
+  echo "    (the API container reaches the bridge on the docker host gateway)"
+fi
 echo "    (detected only - MT5, Wine and your account are left untouched)"
 
 echo "==> [2/7] Ensuring Windows Python inside the SAME prefix (additive only)"
@@ -133,27 +147,41 @@ WINEPREFIX="$PREFIX" WINEDEBUG=-all wine "$WYPY" -m pip install --quiet \
   MetaTrader5 fastapi 'uvicorn[standard]' pydantic requests
 
 echo "==> [4/7] Writing /etc/forexmind-bridge.env (token + paths)"
-cat > /etc/forexmind-bridge.env <<EOF
+cat > "/etc/${SERVICE}.env" <<EOF
 BRIDGE_TOKEN=$TOKEN
 BRIDGE_PORT=$PORT
+BRIDGE_SLOT=$SLOT
 WINEPREFIX=$PREFIX
 DISPLAY=$DISPLAY_VAL
 MT5_TERMINAL_EXE=$TERMINAL
+MT5_TERMINAL_PATH=$TERMINAL
+MT5_PORTABLE=$PORTABLE
 EOF
-chmod 600 /etc/forexmind-bridge.env
+if [[ -n "$BRIDGE_HOST" ]]; then
+  echo "BRIDGE_HOST=$BRIDGE_HOST" >> "/etc/${SERVICE}.env"
+fi
+if [[ -n "$LOGIN" && -n "$PASSWORD" && -n "$SERVER" ]]; then
+  cat >> "/etc/${SERVICE}.env" <<EOF
+# auto-login (the bridge re-logins on every (re)start and on account change)
+MT5_LOGIN=$LOGIN
+MT5_PASSWORD=$PASSWORD
+MT5_SERVER=$SERVER
+EOF
+fi
+chmod 600 "/etc/${SERVICE}.env"
 
 echo "==> [5/7] systemd service forexmind-bridge (runs as '$OWNER' - your MT5's user)"
 USER_LINES=""
 [[ "$OWNER" != "root" ]] && USER_LINES="User=$OWNER"$'\n'"Environment=HOME=$(getent passwd "$OWNER" | cut -d: -f6)"
-cat > /etc/systemd/system/forexmind-bridge.service <<EOF
+cat > "/etc/systemd/system/${SERVICE}.service" <<EOF
 [Unit]
-Description=ForexMind MT5 bridge (Wine, attaches to the existing MT5)
+Description=ForexMind MT5 bridge slot $SLOT (Wine; auto-login + auto-restart)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-EnvironmentFile=/etc/forexmind-bridge.env
+EnvironmentFile=/etc/${SERVICE}.env
 WorkingDirectory=$BRIDGE_DIR
 $USER_LINES
 ExecStart=/usr/bin/wine "$WYPY" "$WBRIDGE"
@@ -200,7 +228,7 @@ else
 fi
 
 systemctl daemon-reload
-systemctl enable --now forexmind-bridge.service >/dev/null 2>&1 || true
+systemctl enable --now "${SERVICE}.service" >/dev/null 2>&1 || true
 systemctl enable --now forexmind-watchdog.timer >/dev/null 2>&1 || true
 
 echo "==> [7/7] Health check (your running MT5 should answer)"

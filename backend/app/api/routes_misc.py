@@ -1,7 +1,8 @@
 """Notifications, settings/goals, system info routes (SPEC §14, §30, §35-§37, §45)."""
 from __future__ import annotations
 
-from typing import Optional
+from datetime import datetime, timezone
+from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 
@@ -225,6 +226,112 @@ def execution_selfcheck(user_id: str = Depends(get_user_id)):
     rep = run_self_check(force=True)
     return {"ok": rep.get("ok"), "errors": rep.get("errors"),
             "warnings": rep.get("warnings")}
+
+
+@router.get("/execution/heartbeat")
+def execution_heartbeat(user_id: str = Depends(get_user_id)):
+    """60s per-account heartbeat (bridge, terminal, Algo Trading, login guard,
+    feed freshness, self-check) - the monitoring table without alerts."""
+    from ..execution.accounts import enabled_runtimes
+    return {"accounts": [rt.heartbeat() for rt in enabled_runtimes()]}
+
+
+@router.post("/execution/preflight")
+def execution_preflight(user_id: str = Depends(get_user_id)):
+    """SYMBOL + ORDER PRE-FLIGHT (owner brief item 3, NO order is sent).
+
+    For every enabled account x every traded symbol: broker name/suffix,
+    Market-Watch visibility, trade mode, volume min/step/max, stops/freeze
+    level, filling mask, contract size, live tick recency - plus
+    mt5.order_check() dry runs for a BUY and a SELL at the engine's current
+    tier size. retcode 0 everywhere = the account is order-clean."""
+    if user_id != settings.owner_user_id:
+        raise HTTPException(status_code=403, detail="owner only")
+    from ..execution.accounts import enabled_runtimes, run_self_check
+    from ..risk.lot_sizing import calculate_lots
+    run_self_check()   # cached; refreshes the gate evidence
+    out = []
+    for rt in enabled_runtimes():
+        acct_report: Dict[str, Any] = {
+            "account": rt.name, "kind": rt.kind, "mode": rt.mode,
+            "expected_login": rt.expected_login or None,
+            "terminal_login": None, "symbols": {}, "order_check": {}}
+        snap = rt.account_snapshot()
+        acct_report["terminal_login"] = (snap or {}).get("login")
+        acct_report["login_ok"] = (snap or {}).get("login") == rt.expected_login \
+            if rt.expected_login else None
+        acct_report["equity"] = (snap or {}).get("equity")
+        # the risk the engine would use right now (tier / phase sizing)
+        equity = float((snap or {}).get("equity") or 0)
+        if rt.kind == "lilfish" and equity > 0:
+            try:
+                tier_risk, _max_open = rt.engine.current_tier(equity)
+            except Exception:
+                tier_risk = 0.0
+        else:
+            tier_risk = float((rt.acct.get("risk_config") or {})
+                              .get("min_day_risk_usd", 55.0) or 55.0)
+        acct_report["tier_risk_usd"] = round(tier_risk, 2)
+        for m in rt.markets:
+            sym_rep: Dict[str, Any] = {}
+            try:
+                info = rt.bget(f"/symbol_info?market={m}", timeout=10) or {}
+                sym_rep.update({
+                    "broker_symbol": info.get("symbol"),
+                    "visible": info.get("visible"),
+                    "trade_mode": info.get("trade_mode_name") or info.get("trade_mode"),
+                    "digits": info.get("digits"),
+                    "volume_min": info.get("volume_min"),
+                    "volume_step": info.get("volume_step"),
+                    "volume_max": info.get("volume_max"),
+                    "stops_level_price": info.get("stops_level_price"),
+                    "freeze_level_price": info.get("freeze_level_price"),
+                    "filling_mask": info.get("filling_mask"),
+                    "contract_size": info.get("trade_contract_size"),
+                    "tick": f"{info.get('trade_tick_size')}/{info.get('trade_tick_value')}",
+                })
+            except Exception as exc:
+                sym_rep["error"] = f"symbol_info failed: {type(exc).__name__}"
+            try:
+                q = rt.bget(f"/quote?market={m}", timeout=10) or {}
+                bid, ask = float(q.get("bid") or 0), float(q.get("ask") or 0)
+                qt = int(q.get("time") or 0)
+                age = (int(datetime.now(timezone.utc).timestamp()) - qt) if qt else None
+                sym_rep["tick_age_s"] = age
+                sym_rep["spread"] = round(ask - bid, 8) if bid and ask else None
+                px = ask if ask else (bid or 0)
+                # representative stop: max(stops_level x1.15, 0.5% of price)
+                stl = float((sym_rep.get("stops_level_price") or 0) * 1.15)
+                dist = max(stl, px * 0.005) if px else 0.0
+                # engine-size lots at that risk
+                try:
+                    spec = rt.spec_for(m)
+                    lr = calculate_lots(risk_usd=max(tier_risk, 1.0), entry_price=px,
+                                        stop_price=px - dist, direction="BUY",
+                                        spec=spec)
+                    lots = float(lr.lots or 0)
+                except Exception:
+                    lots = 0.01
+                acct_report["order_check"][m] = {}
+                for d in ("BUY", "SELL"):
+                    payload = {"market": m, "direction": d, "lots": lots,
+                               "sl": (px - dist) if d == "BUY" else (px + dist),
+                               "comment": f"preflight_{m}_{d}"}
+                    try:
+                        chk = rt.bpost("/order_check", payload, timeout=15) or {}
+                        acct_report["order_check"][m][d] = {
+                            "lots": lots, "retcode": chk.get("retcode"),
+                            "ok": chk.get("ok"), "comment": chk.get("comment")}
+                    except Exception as exc:
+                        acct_report["order_check"][m][d] = {
+                            "lots": lots, "ok": False,
+                            "comment": f"order_check failed: {type(exc).__name__}"}
+            except Exception as exc:
+                sym_rep["quote_error"] = str(type(exc).__name__)
+            acct_report["symbols"][m] = sym_rep
+        out.append(acct_report)
+    return {"accounts": out,
+            "note": "order_check is a DRY RUN (mt5.order_check) - no order was sent"}
 
 
 @router.post("/execution/mode")

@@ -93,12 +93,59 @@ def _login_if_configured() -> None:
 def _ensure() -> None:
     if not mt5.terminal_info():
         terminal = os.getenv("MT5_TERMINAL_PATH", "").strip()
-        ok = mt5.initialize(terminal) if terminal else mt5.initialize()
+        portable = os.getenv("MT5_PORTABLE", "").strip() in ("1", "true", "yes")
+        # mt5.initialize(terminal) LAUNCHES the terminal under this process's
+        # Wine env when it is not running yet (slot N owns its own prefix via
+        # WINEPREFIX/DISPLAY in the systemd env file) - portable keeps the
+        # data folder inside the install dir so two terminals never share one.
+        if terminal and portable:
+            ok = mt5.initialize(terminal, portable=True)
+        elif terminal:
+            ok = mt5.initialize(terminal)
+        else:
+            ok = mt5.initialize()
         if not ok:
             raise HTTPException(503, f"MT5 terminal not reachable: {mt5.last_error()}")
         global _logged_in_for
         _logged_in_for = ""
     _login_if_configured()
+
+
+# retryable broker/transient retcodes (owner brief 2026-12-31: up to 3
+# attempts on a FRESH price; a real reject breaks immediately)
+def _retryable(retcode: int) -> bool:
+    for name, fb in (("TRADE_RETCODE_REQUOTE", 10004),
+                     ("TRADE_RETCODE_PRICE_CHANGED", 10020),
+                     ("TRADE_RETCODE_PRICE_OFF", 10021),
+                     ("TRADE_RETCODE_TIMEOUT", 10012),
+                     ("TRADE_RETCODE_NO_CONNECTION", 10031),
+                     ("TRADE_RETCODE_CONNECTION", 10031)):
+        if retcode == int(getattr(mt5, name, fb)):
+            return True
+    return False
+
+
+def _build_deal_request(symbol: str, is_buy: bool, lots: float, sl: float,
+                        tp: float, deviation: int, magic: int, comment: str,
+                        price: float, digits: int) -> dict:
+    """The exact market-order request /execute sends - shared with
+    /order_check so the dry run tests the REAL payload."""
+    return {
+        "action": mt5.TRADE_ACTION_DEAL,
+        "symbol": symbol,
+        "volume": lots,
+        "type": mt5.ORDER_TYPE_BUY if is_buy else mt5.ORDER_TYPE_SELL,
+        "price": round(float(price), digits),
+        # MT5 wants 0.0 for "absent", not None (None -> order_send returns
+        # None with 'Invalid "tp" argument')
+        "sl": round(float(sl or 0.0), digits),
+        "tp": round(float(tp or 0.0), digits),
+        "deviation": deviation,
+        "magic": magic,
+        "comment": comment[:31],   # MT5 comment limit
+        "type_time": mt5.ORDER_TIME_GTC,
+        "type_filling": _filling_mode(symbol),
+    }
 
 
 # symbol aliases: brokers name indices differently (Exness: USTEC / US100)
@@ -235,7 +282,18 @@ def symbol_info_ep(market: str, x_bridge_token: Optional[str] = Header(None)):
     info = mt5.symbol_info(sym)
     if info is None:
         raise HTTPException(404, f"symbol not available on this terminal: {sym}")
+    # trade_mode name map (mt5.SYMBOL_TRADE_MODE_* values are stable ints)
+    _tm_names = {0: "disabled", 1: "longonly", 2: "shortonly", 3: "closeonly", 4: "full"}
+    try:
+        tm_val = int(getattr(info, "trade_mode", 0) or 0)
+    except (TypeError, ValueError):
+        tm_val = 0
     return {"symbol": info.name, "point": info.point,
+            "digits": int(getattr(info, "digits", 5) or 5),
+            "visible": bool(getattr(info, "visible", False)),
+            "trade_mode": tm_val,
+            "trade_mode_name": _tm_names.get(tm_val, str(tm_val)),
+            "filling_mask": int(getattr(info, "filling_mode", 0) or 0),
             "trade_tick_value": info.trade_tick_value,
             "trade_tick_size": info.trade_tick_size,
             "trade_contract_size": info.trade_contract_size,
@@ -244,8 +302,117 @@ def symbol_info_ep(market: str, x_bridge_token: Optional[str] = Header(None)):
             # what the broker actually accepts right now (retcode 10016)
             "trade_stops_level": int(info.trade_stops_level or 0),
             "stops_level_price": float(info.trade_stops_level or 0) * info.point,
+            "freeze_level_price": float(int(getattr(info, "trade_freeze_level", 0) or 0)) * info.point,
+            "currency_profit": str(getattr(info, "currency_profit", "") or ""),
             "volume_min": info.volume_min, "volume_max": info.volume_max,
             "volume_step": info.volume_step}
+
+
+@app.post("/login")
+def login(body: dict, x_bridge_token: Optional[str] = Header(None)):
+    """Log this terminal into an account WITHOUT the GUI (owner brief
+    2026-12-31: terminal 1 -> 963812, terminal 2 -> the challenge account).
+
+    Body: {login, password, server}. The password is NEVER logged and never
+    echoed back. After a successful login the account snapshot is returned
+    so the caller can verify login/equity in one round trip."""
+    _auth(x_bridge_token)
+    try:
+        login_id = int(str(body.get("login") or "").strip())
+    except (TypeError, ValueError):
+        raise HTTPException(400, "login must be numeric")
+    password = str(body.get("password") or "")
+    server = str(body.get("server") or "").strip()
+    if not password or not server:
+        raise HTTPException(400, "password and server are required")
+    with _mt5_lock:
+        _ensure()
+        global _logged_in_for
+        ok = mt5.login(login_id, password=password, server=server)
+        if not ok:
+            raise HTTPException(403, f"mt5.login failed for {login_id}@{server}: {mt5.last_error()}")
+        _logged_in_for = str(login_id)
+        a = mt5.account_info()
+        if a is None:
+            raise HTTPException(503, "login ok but account_info unavailable")
+    return {"ok": True, "login": a.login, "server": a.server,
+            "balance": a.balance, "equity": a.equity}
+
+
+@app.post("/order_check")
+def order_check(body: dict, x_bridge_token: Optional[str] = Header(None)):
+    """DRY-RUN order validation (mt5.order_check) - NO order is sent.
+
+    Body: {market, direction, lots, sl, tp?, magic?, deviation?, limit_price?}.
+    When limit_price is present a PENDING limit request is checked instead of
+    a market deal. Returns the broker's verdict: retcode 0 = would pass."""
+    _auth(x_bridge_token)
+    symbol = resolve_symbol(str(body.get("market") or ""))
+    direction = str(body.get("direction") or "BUY").upper()
+    if direction not in ("BUY", "SELL"):
+        raise HTTPException(400, "direction must be BUY or SELL")
+    is_buy = direction == "BUY"
+    limit_price = body.get("limit_price")
+    with _mt5_lock:
+        _ensure()
+        info = mt5.symbol_info(symbol)
+        if info is None:
+            raise HTTPException(404, f"symbol_info failed for {symbol}")
+        if not info.visible:
+            mt5.symbol_select(symbol, True)
+            info = mt5.symbol_info(symbol)
+        lots = normalize_lots(symbol, float(body.get("lots") or 0))
+        digits = int(getattr(info, "digits", 5) or 5)
+        tick = mt5.symbol_info_tick(symbol)
+        if tick is None:
+            raise HTTPException(503, f"no tick for {symbol} (market closed?)")
+        if limit_price:
+            price = float(limit_price)
+            req = {
+                "action": mt5.TRADE_ACTION_PENDING,
+                "symbol": symbol,
+                "volume": lots,
+                "type": mt5.ORDER_TYPE_BUY_LIMIT if is_buy else mt5.ORDER_TYPE_SELL_LIMIT,
+                "price": round(price, digits),
+                "sl": round(float(body.get("sl") or 0.0), digits),
+                "tp": round(float(body.get("tp") or 0.0), digits),
+                "magic": int(body.get("magic") or MAGIC_DEFAULT),
+                "comment": str(body.get("comment") or "order_check")[:31],
+                "type_time": mt5.ORDER_TIME_GTC,
+                "type_filling": _filling_mode(symbol),
+            }
+        else:
+            price = tick.ask if is_buy else tick.bid
+            # reuse the EXACT hardening /execute applies (stops auto-fit with
+            # lot rescale) so the dry run tests the final payload
+            req = _build_deal_request(
+                symbol, is_buy, lots,
+                float(body.get("sl") or 0.0), float(body.get("tp") or 0.0),
+                int(body.get("deviation") or 30), int(body.get("magic") or MAGIC_DEFAULT),
+                str(body.get("comment") or "order_check"), price, digits)
+            stl = max(int(getattr(info, "trade_stops_level", 0) or 0),
+                      int(getattr(info, "trade_freeze_level", 0) or 0)) \
+                  * float(getattr(info, "point", 0.0) or 0.0)
+            if stl > 0:
+                sl_orig = req["sl"]
+                if req["sl"] and abs(req["price"] - req["sl"]) < stl:
+                    req["sl"] = round(req["price"] - stl * 1.15 if is_buy
+                                      else req["price"] + stl * 1.15, digits)
+                if req["tp"] and abs(req["tp"] - req["price"]) < stl:
+                    req["tp"] = round(req["price"] + stl * 1.15 if is_buy
+                                      else req["price"] - stl * 1.15, digits)
+                if req["sl"] and sl_orig and abs(req["sl"] - sl_orig) > 1e-12:
+                    _od, _nd = abs(req["price"] - sl_orig), abs(req["price"] - req["sl"])
+                    if _od > 0 and _nd > _od:
+                        req["volume"] = normalize_lots(symbol, lots * (_od / _nd))
+        res = mt5.order_check(req)
+        if res is None:
+            return {"ok": False, "retcode": -1,
+                    "comment": f"order_check returned None: {mt5.last_error()}",
+                    "request": {k: req[k] for k in ("symbol", "volume", "type", "price", "sl", "tp")}}
+        return {"ok": int(res.retcode) == 0, "retcode": int(res.retcode),
+                "comment": str(res.comment or ""),
+                "request": {k: req[k] for k in ("symbol", "volume", "type", "price", "sl", "tp")}}
 
 
 @app.get("/quote")
@@ -337,22 +504,10 @@ def execute(order: OrderIn, x_bridge_token: Optional[str] = Header(None)):
             retcode 10016 'Invalid stops'. Levels are never moved."""
             return round(float(px), digits)
 
-        req = {
-            "action": mt5.TRADE_ACTION_DEAL,
-            "symbol": symbol,
-            "volume": normalize_lots(symbol, order.lots),
-            "type": mt5.ORDER_TYPE_BUY if is_buy else mt5.ORDER_TYPE_SELL,
-            "price": _norm(price),
-            # MT5 wants 0.0 for "absent", not None (None -> order_send returns
-            # None with 'Invalid "tp" argument')
-            "sl": _norm(order.sl or 0.0),
-            "tp": _norm(order.tp or 0.0),
-            "deviation": order.deviation,
-            "magic": order.magic,
-            "comment": order.signal_id[:31],   # MT5 comment limit
-            "type_time": mt5.ORDER_TIME_GTC,
-            "type_filling": _filling_mode(symbol),
-        }
+        req = _build_deal_request(symbol, is_buy, normalize_lots(symbol, order.lots),
+                                  order.sl or 0.0, order.tp or 0.0,
+                                  order.deviation, order.magic,
+                                  order.signal_id or "", price, digits)
         # HARDENING 2026-12-28 (owner: "no trade refused"): broker minimum
         # stop/freeze distance - if SL/TP sits inside it, push it to 1.15x
         # the minimum on the CORRECT side. Levels keep their direction and
@@ -382,14 +537,18 @@ def execute(order: OrderIn, x_bridge_token: Optional[str] = Header(None)):
                             "skipping per the risk rule (never exceed intended $ risk)"))
                     req["volume"] = _scaled
         res = mt5.order_send(req)
-        _requote = getattr(mt5, "TRADE_RETCODE_REQUOTE", 10004)
-        _price_off = getattr(mt5, "TRADE_RETCODE_PRICE_OFF", 10021)
-        if res is not None and res.retcode in (_requote, _price_off):
-            # transient broker state: ONE retry on a fresh tick, levels unchanged
+        # OWNER BRIEF 2026-12-31: up to 3 attempts total on a FRESH price for
+        # requote / price-changed / price-off / timeout / connection retcodes.
+        # Levels are never moved between attempts (a fresh price is the fix).
+        _attempts = 1
+        while (res is not None and _attempts < 3
+               and _retryable(int(getattr(res, "retcode", 0)))):
+            _attempts += 1
             tick2 = mt5.symbol_info_tick(symbol)
-            if tick2 is not None:
-                req["price"] = _norm(tick2.ask if is_buy else tick2.bid)
-                res = mt5.order_send(req)
+            if tick2 is None:
+                break
+            req["price"] = _norm(tick2.ask if is_buy else tick2.bid)
+            res = mt5.order_send(req)
     if res is None:
         raise HTTPException(503, f"order_send returned None: {mt5.last_error()}")
     if res.retcode != mt5.TRADE_RETCODE_DONE:
@@ -405,7 +564,7 @@ def execute(order: OrderIn, x_bridge_token: Optional[str] = Header(None)):
             # opening order ticket (verified live in the P12 matrix)
             "position_id": getattr(res, "position", None) or res.order,
             "volume": res.volume, "price": res.price,
-            "symbol": symbol, "retcode": res.retcode}
+            "symbol": symbol, "retcode": res.retcode, "attempts": _attempts}
 
 
 # ---------------------------------------------------------------------------

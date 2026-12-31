@@ -6,6 +6,8 @@ services:
     build:
       context: ../../backend
       dockerfile: Dockerfile
+      args:
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
     container_name: forexmind-api
     restart: unless-stopped
     ports:

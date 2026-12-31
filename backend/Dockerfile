@@ -2,6 +2,10 @@
 # Works on Render / Railway / Fly.io / HF Spaces / any Docker host.
 FROM python:3.12-slim
 
+# build stamp (compose passes GIT_COMMIT so /api/health proves what runs)
+ARG GIT_COMMIT=unknown
+ENV FXM_GIT_COMMIT=${GIT_COMMIT}
+
 WORKDIR /app
 
 COPY requirements.txt .

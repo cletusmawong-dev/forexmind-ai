@@ -204,6 +204,7 @@ async def live_loop():
     last_research_engine = 0.0   # Research Intelligence upgrade (2026-10-08)
     last_portfolio_guard = 0.0   # NEW BOOK v2 $90 floating-loss close-all (guide 3.7)
     last_trade_manager = 0.0     # NEW BOOK v2 trade manager (limit/partials/time exits)
+    last_accounts_monitor = 0.0  # LILFISH+PROP 60s per-account heartbeat
     last_deal_sync = 0.0
     while True:
         try:
@@ -302,6 +303,18 @@ async def live_loop():
                     await asyncio.to_thread(accounts_tick)
                 except Exception as _at_exc:
                     print(f"[accounts] tick failed: {type(_at_exc).__name__}: {_at_exc}",
+                          flush=True)
+
+            # LILFISH + PROP package: 60s per-account heartbeat (bridge up,
+            # terminal connected, Algo Trading ON, login guard, feed fresh,
+            # self-check ok) -> throttled Telegram alerts on failure.
+            if now - last_accounts_monitor > 60:
+                last_accounts_monitor = now
+                try:
+                    from .execution.accounts import accounts_monitor_tick
+                    await asyncio.to_thread(accounts_monitor_tick)
+                except Exception as _am_exc:
+                    print(f"[accounts] monitor failed: {type(_am_exc).__name__}: {_am_exc}",
                           flush=True)
 
             cur_15m = int(now // 900)
@@ -452,8 +465,9 @@ def health():
         "last_tick_age_s": (round(time.time() - _last_loop_tick, 1)
                             if _last_loop_tick else None)}
     import os as _os
-    comps["commit"] = (_os.getenv("RENDER_GIT_COMMIT") or _os.getenv("GIT_SHA"))[:7] if (
-        _os.getenv("RENDER_GIT_COMMIT") or _os.getenv("GIT_SHA")) else None
+    _commit_raw = (_os.getenv("RENDER_GIT_COMMIT") or _os.getenv("GIT_SHA")
+                   or _os.getenv("FXM_GIT_COMMIT") or "")
+    comps["commit"] = _commit_raw[:7] if _commit_raw else None
     return {"ok": True, "app": settings.app_name,
             "provider": State.provider.name if State.provider else None,
             "demo": State.provider.is_demo if State.provider else True,

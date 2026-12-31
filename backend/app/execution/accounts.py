@@ -141,16 +141,18 @@ def load_profiles(force: bool = False) -> Dict[str, Any]:
 class BridgeBroker:
     """Implements the package's BrokerAdapter protocol for one account.
 
-    account_id is the profile name (LILFISH / PROP_PASS) - the bridge target
-    is resolved per account (slot-1 bridge today; per-account bridge_url when
-    the owner provisions the Blue Guardian terminal)."""
+    account_id is the profile name (LILFISH / PROP_PASS_AQUA). ALL calls go
+    through the runtime's OWN bridge (bridge_url/bridge_token profile keys,
+    slot-1 global fallback) - with two terminals the wrong-terminal send is
+    the worst possible failure, so the runtime reference is captured at
+    construction and every primitive routes via it."""
 
-    def __init__(self, name: str) -> None:
-        self.name = name
+    def __init__(self, runtime: "AccountRuntime") -> None:
+        self.rt = runtime
 
     def modify_sl(self, account_id: str, ticket: str, new_sl: float) -> bool:
-        res = bridge_post("/modify_sl", {"ticket": int(ticket), "sl": float(new_sl)},
-                          timeout=15)
+        res = self.rt.bpost("/modify_sl", {"ticket": int(ticket), "sl": float(new_sl)},
+                            timeout=15)
         return bool((res or {}).get("ok"))
 
     def close_position(self, account_id: str, ticket: str,
@@ -158,11 +160,11 @@ class BridgeBroker:
         payload: Dict[str, Any] = {"ticket": int(ticket)}
         if lots:
             payload["volume"] = float(lots)
-        res = bridge_post("/close", payload, timeout=15)
+        res = self.rt.bpost("/close", payload, timeout=15)
         return bool((res or {}).get("ok"))
 
     def cancel_pending(self, account_id: str, ticket: str, reason: str = "") -> bool:
-        res = bridge_post("/cancel_order", {"ticket": int(ticket)}, timeout=15)
+        res = self.rt.bpost("/cancel_order", {"ticket": int(ticket)}, timeout=15)
         return bool((res or {}).get("ok"))
 
 
@@ -177,7 +179,12 @@ class AccountRuntime:
         self.mode = str(acct.get("execution_mode") or "record_only")
         self.kind = "lilfish" if (acct.get("risk_engine") or "LilfishRiskEngine") == "LilfishRiskEngine" else "prop"
         self.markets: List[str] = list(acct.get("markets") or [])
-        self.broker = BridgeBroker(name)
+        # per-account bridge (slot 2+ for the second terminal): profile keys
+        # bridge_url + bridge_token; unset = the slot-1 global bridge
+        self.bridge_url = str(acct.get("bridge_url") or "").strip() or None
+        self.bridge_token = str(acct.get("bridge_token") or "").strip() or None
+        self.expected_login = str(acct.get("broker_login") or "").strip()
+        self.broker = BridgeBroker(self)
         self.tm = TradeManager(self.broker,
                                acct.get("trade_manager_state_file")
                                or f"tm_{name.lower()}.json",
@@ -186,11 +193,56 @@ class AccountRuntime:
         self._specs: Dict[str, SymbolSpec] = {}
         self._spec_ts: float = 0.0
         self._last_open_tickets: Dict[str, float] = {}   # ticket -> snapshot profit
+        self._last_quote_ts: Dict[str, float] = {}       # market -> ts of last live quote
+        self._last_alert_ts: Dict[str, float] = {}       # alert key -> ts (throttle)
+        self._last_summary_key: Optional[str] = None     # daily summary marker
+        self.last_equity: Optional[float] = None
+        # per-day counters (reset at the account's daily summary)
+        self.counters: Dict[str, Any] = {"signals": 0, "placed": 0,
+                                         "risk_skips": {}, "broker_rejects": [],
+                                         "login_blocks": 0, "closes": 0}
         self.provisioned: Optional[Dict[str, Any]] = None
         if self.kind == "lilfish":
             self.engine = LilfishRiskEngine.from_account_profile(name, acct)
         else:
             self.engine = PropPassRiskEngine.from_account_profile(name, acct)
+
+    # ---------------- per-account bridge (slot 2 support) ----------------
+    def bget(self, path: str, timeout: int = 8) -> Optional[dict]:
+        if self.bridge_url:
+            from ..execution.mt5 import exec_hard_off
+            if exec_hard_off():
+                return None
+            try:
+                import requests as _rq
+                r = _rq.get(f"{self.bridge_url}{path}",
+                            headers={"X-Bridge-Token": self.bridge_token or ""},
+                            timeout=timeout)
+                return r.json() if r.status_code == 200 else None
+            except Exception:
+                return None
+        return bridge_get(path, timeout=timeout)
+
+    def bpost(self, path: str, payload: dict, timeout: int = 15) -> Optional[dict]:
+        if self.bridge_url:
+            from ..execution.mt5 import exec_hard_off
+            if exec_hard_off():
+                return {"error": "execution disabled (kill switch)"}
+            try:
+                import requests as _rq
+                r = _rq.post(f"{self.bridge_url}{path}",
+                             headers={"X-Bridge-Token": self.bridge_token or "",
+                                      "Content-Type": "application/json"},
+                             json=payload, timeout=timeout)
+                try:
+                    body = r.json()
+                except Exception:
+                    body = {}
+                body.setdefault("http_status", r.status_code)
+                return body if isinstance(body, dict) else {"error": "bad bridge body"}
+            except Exception as exc:
+                return {"error": f"bridge unreachable: {type(exc).__name__}"}
+        return bridge_post(path, payload, timeout=timeout)
 
     # ---------------- identity / provisioning ----------------
     def active_strategy_ids(self) -> List[str]:
@@ -253,15 +305,110 @@ class AccountRuntime:
 
     # ---------------- broker snapshots ----------------
     def account_snapshot(self) -> Optional[Dict[str, Any]]:
+        """Live account + terminal state from the account's own bridge.
+
+        /health carries BOTH the terminal state (connected, trade_allowed =
+        Algo Trading ON) and the account snapshot (login, balance, equity)."""
         try:
-            snap = bridge_get("/account", timeout=8) or {}
+            snap = self.bget("/health", timeout=8) or {}
+            acct = snap.get("account") or {}
+            term = snap.get("terminal") or {}
+            bal = float(acct.get("balance") or 0.0)
+            eq = float(acct.get("equity") or 0.0)
+            if bal > 0 and eq > 0:
+                self.last_equity = eq
+                return {"balance": bal, "equity": eq,
+                        "login": str(acct.get("login") or ""),
+                        "server": str(acct.get("server") or ""),
+                        "connected": bool(term.get("connected")),
+                        "trade_allowed": term.get("trade_allowed"),
+                        "bridge_up": True}
+        except Exception:
+            pass
+        try:
+            snap = self.bget("/account", timeout=8) or {}
             bal = float(snap.get("balance") or 0.0)
             eq = float(snap.get("equity") or 0.0)
             if bal > 0 and eq > 0:
-                return {"balance": bal, "equity": eq}
+                self.last_equity = eq
+                return {"balance": bal, "equity": eq,
+                        "login": str(snap.get("login") or ""),
+                        "server": str(snap.get("server") or ""),
+                        "connected": None, "trade_allowed": None,
+                        "bridge_up": True}
         except Exception:
             pass
         return None
+
+    def verified_terminal_login(self) -> Tuple[bool, str]:
+        """(ok, reason): the TERMINAL's real login must equal the profile's
+        broker_login. Unset broker_login or a mismatch = refuse, never guess
+        (owner STOP check 2026-12-31: the row said 963812 while the terminal
+        was actually logged into the 999686 test account)."""
+        if not self.expected_login:
+            return False, (f"accounts.{self.name}.broker_login is unset in "
+                           "account_profiles.yaml - terminal login cannot be verified")
+        snap = self.account_snapshot()
+        if snap is None:
+            return False, f"bridge for {self.name} unreachable - terminal login unverifiable"
+        actual = str(snap.get("login") or "")
+        if actual != self.expected_login:
+            return False, (f"MT5 terminal is logged into {actual or 'UNKNOWN'}, "
+                           f"but {self.name} expects {self.expected_login} "
+                           "(relogin the terminal or fix the profile)")
+        return True, ""
+
+    def heartbeat(self) -> Dict[str, Any]:
+        """Per-account health (owner brief: every minute). Any False -> alert."""
+        hb: Dict[str, Any] = {"account": self.name, "mode": self.mode}
+        snap = self.account_snapshot()
+        hb["bridge_up"] = bool(snap and snap.get("bridge_up"))
+        hb["terminal_connected"] = bool(snap and snap.get("connected"))
+        hb["trade_allowed"] = (None if snap is None else snap.get("trade_allowed"))
+        ok_login, why_login = self.verified_terminal_login()
+        hb["login_ok"] = ok_login
+        hb["login_detail"] = why_login
+        now = time.time()
+        hb["feed_fresh"] = {
+            m: (now - ts) < 900 for m, ts in self._last_quote_ts.items()}
+        sc = self_check_status()
+        hb["self_check_ok"] = sc.get("ok")
+        hb["equity"] = self.last_equity
+        hb["floor"] = _floor_snapshot(self)
+        hb["counters"] = {
+            "signals": self.counters["signals"],
+            "placed": self.counters["placed"],
+            "risk_skips": dict(self.counters["risk_skips"]),
+            "broker_rejects": len(self.counters["broker_rejects"]),
+            "login_blocks": self.counters["login_blocks"],
+        }
+        return hb
+
+    def monitor_alerts(self, hb: Dict[str, Any]) -> List[str]:
+        """Telegram-alert heartbeat failures (throttled: 1 per 15 min per key)."""
+        checks = [
+            ("bridge_up", not hb.get("bridge_up"),
+             "bridge is DOWN (unreachable)"),
+            ("terminal_connected", hb.get("terminal_connected") is False,
+             "MT5 terminal is DISCONNECTED"),
+            ("trade_allowed", hb.get("trade_allowed") is False,
+             "Algo Trading is OFF in the terminal (trade_allowed=false)"),
+            ("login_ok", not hb.get("login_ok"), hb.get("login_detail") or "login guard failed"),
+            ("self_check", hb.get("self_check_ok") is False,
+             "startup self-check has ERRORS"),
+        ]
+        fired: List[str] = []
+        now = time.time()
+        for key, bad, msg in checks:
+            if not bad:
+                continue
+            last = float(self._last_alert_ts.get(key, 0.0))
+            if now - last < 900:
+                continue
+            self._last_alert_ts[key] = now
+            fired.append(key)
+            _monitor_alert(self.name, key, msg)
+        return fired
 
     def spec_for(self, market: str) -> SymbolSpec:
         """Live broker spec per broker (tick/contract/min lot), 5-min cache,
@@ -272,7 +419,7 @@ class AccountRuntime:
             return self._specs[m]
         self._spec_ts = now
         try:
-            info = bridge_get(f"/symbol_info?market={m}", timeout=8) or {}
+            info = self.bget(f"/symbol_info?market={m}", timeout=8) or {}
             if info.get("trade_tick_value") and info.get("trade_tick_size"):
                 spec = SymbolSpec(
                     symbol=m,
@@ -307,8 +454,8 @@ class AccountRuntime:
         lil: List[OpenOrderRisk] = []
         prop: List[PropOpenPosition] = []
         try:
-            positions = list((bridge_get("/positions", timeout=8) or {}).get("positions") or [])
-            orders = list((bridge_get("/orders", timeout=8) or {}).get("orders") or [])
+            positions = list((self.bget("/positions", timeout=8) or {}).get("positions") or [])
+            orders = list((self.bget("/orders", timeout=8) or {}).get("orders") or [])
         except Exception:
             positions, orders = [], []
         rows: List[Tuple[str, str, str, Optional[float], float, float, bool, float]] = []
@@ -361,7 +508,7 @@ class AccountRuntime:
             if sl and lots > 0:
                 ref = px
                 if not ref:
-                    info = bridge_get(f"/quote?market={symbol.upper()}", timeout=6) or {}
+                    info = self.bget(f"/quote?market={symbol.upper()}", timeout=6) or {}
                     ref = float(info.get("bid") or info.get("ask") or 0)
                 if ref:
                     spec = self.spec_for(symbol)
@@ -388,21 +535,21 @@ class AccountRuntime:
         position/pending on this broker login. Never leaves anything open."""
         actions = list(self.tm.emergency_flatten_account(self.name, reason, now))
         try:
-            positions = list((bridge_get("/positions", timeout=8) or {}).get("positions") or [])
-            orders = list((bridge_get("/orders", timeout=8) or {}).get("orders") or [])
+            positions = list((self.bget("/positions", timeout=8) or {}).get("positions") or [])
+            orders = list((self.bget("/orders", timeout=8) or {}).get("orders") or [])
         except Exception:
             positions, orders = [], []
         for p in positions:
             t = str(p.get("ticket") or "")
             try:
-                if bridge_post("/close", {"ticket": int(t)}, timeout=15):
+                if self.bpost("/close", {"ticket": int(t)}, timeout=15):
                     actions.append(f"closed_foreign:{t}")
             except Exception:
                 pass
         for o in orders:
             t = str(o.get("ticket") or "")
             try:
-                if bridge_post("/cancel_order", {"ticket": int(t)}, timeout=15):
+                if self.bpost("/cancel_order", {"ticket": int(t)}, timeout=15):
                     actions.append(f"cancelled_foreign:{t}")
             except Exception:
                 pass
@@ -427,7 +574,7 @@ class AccountRuntime:
         """Detect tickets that vanished from the broker since the last tick and
         report each one ONCE to the engine (record_closed_trade)."""
         try:
-            positions = list((bridge_get("/positions", timeout=8) or {}).get("positions") or [])
+            positions = list((self.bget("/positions", timeout=8) or {}).get("positions") or [])
         except Exception:
             return []
         prev = dict(self._last_open_tickets)
@@ -447,7 +594,7 @@ class AccountRuntime:
                     continue
             else:
                 try:
-                    bal = float((bridge_get("/account", timeout=6) or {}).get("balance") or 0.0)
+                    bal = float((self.bget("/account", timeout=6) or {}).get("balance") or 0.0)
                     self.engine.record_closed_trade(pnl, bal, now)
                 except Exception as exc:
                     log.warning("[%s] prop record_closed_trade(%s) failed: %s", self.name, ticket, exc)
@@ -462,7 +609,7 @@ class AccountRuntime:
         """Net closed P/L from the broker's deal history for one ticket."""
         since = (now - timedelta(hours=48)).strftime("%Y-%m-%dT%H:%M:%SZ")
         try:
-            deals = bridge_get(f"/deals?since={since}", timeout=8) or {}
+            deals = self.bget(f"/deals?since={since}", timeout=8) or {}
             items = deals.get("deals") or deals.get("items") or []
             pnl = 0.0
             hit = False
@@ -524,6 +671,37 @@ def _telegram_alert(level: str, msg: str) -> None:
             from ..notifications.service import notify
             notify(settings.owner_user_id, "TRADE_MANAGER",
                    f"Trade manager {level}", msg)
+    except Exception:
+        pass
+
+
+def _monitor_alert(account: str, key: str, msg: str) -> None:
+    """Heartbeat failure alert (throttled upstream by monitor_alerts)."""
+    try:
+        from ..notifications.service import notify
+        notify(settings.owner_user_id, "ACCOUNT_MONITOR",
+               f"⚠️ {account}: {key} check FAILED",
+               f"{account} heartbeat: {msg}")
+    except Exception:
+        pass
+
+
+def _broker_reject_alert(rt: "AccountRuntime", stage: str, symbol: str,
+                         res: Optional[dict], what: str = "") -> None:
+    """BROKER REJECT (technical failure - target ZERO): immediate Telegram
+    with the retcode, symbol and what was auto-fixed. Distinct from RISK
+    SKIPS, which are intentional engine behavior."""
+    retcode = str((res or {}).get("retcode") or "unknown")
+    comment = str((res or {}).get("comment") or (res or {}).get("error") or "")
+    entry = {"stage": stage, "symbol": symbol, "retcode": retcode,
+             "comment": comment, "at": datetime.now(timezone.utc).isoformat()}
+    rt.counters["broker_rejects"].append(entry)
+    try:
+        from ..notifications.service import notify
+        notify(settings.owner_user_id, "BROKER_REJECT",
+               f"🚨 BROKER REJECT — {rt.name} {symbol}",
+               f"{rt.name} | {stage} | {symbol}\n"
+               f"retcode: {retcode}\n{comment}\n{what}".strip())
     except Exception:
         pass
 
@@ -682,6 +860,8 @@ def package_dispatch(signal: dict, user_id: str, store: Any) -> Optional[bool]:
         return None
     market = str(signal.get("market") or "").upper()
     rt = account_for_strategy(sid)
+    if rt is not None:
+        rt.counters["signals"] += 1
     if rt is None:
         # package strategy owned by a DISABLED account (e.g. PROP_PASS_AQUA)
         store.update("signals", signal["id"], {
@@ -698,6 +878,8 @@ def package_dispatch(signal: dict, user_id: str, store: Any) -> Optional[bool]:
             "mt5_note": f"invalid execution_mode {mode!r}"})
         return True
     if mode == "record_only":
+        rk = rt.counters["risk_skips"]
+        rk["RECORD_ONLY"] = rk.get("RECORD_ONLY", 0) + 1
         store.update("signals", signal["id"], {
             "execution_status": "SKIPPED_RECORD_ONLY",
             "mt5_note": f"Account {rt.name} is in record_only - signal recorded, "
@@ -723,6 +905,21 @@ def package_dispatch(signal: dict, user_id: str, store: Any) -> Optional[bool]:
         _skip_notify(signal, "broker account missing",
                      f"provision the {rt.acct.get('broker')} login, then set "
                      f"accounts.{rt.name} execution_mode in account_profiles.yaml")
+        return True
+
+    # TERMINAL-LOGIN GUARD (owner STOP check 2026-12-31): the row may SAY
+    # 963812 while the MT5 terminal is actually logged into another account
+    # (that is exactly what was found live). Verify the TERMINAL's login
+    # against the profile's broker_login - fail-closed on any mismatch.
+    ok_login, why_login = rt.verified_terminal_login()
+    if not ok_login:
+        rt.counters["login_blocks"] += 1
+        status = ("SKIPPED_BROKER_LOGIN_UNSET"
+                  if "unset" in why_login else "SKIPPED_BROKER_LOGIN_MISMATCH")
+        store.update("signals", signal["id"], {
+            "execution_status": status,
+            "mt5_note": f"terminal-login guard: {why_login}"})
+        _skip_notify(signal, "terminal-login guard", why_login)
         return True
 
     # ---- engine decision (the ONLY sizing authority) ----
@@ -774,6 +971,8 @@ def package_dispatch(signal: dict, user_id: str, store: Any) -> Optional[bool]:
             trades_today_by_symbol=rt.trades_today_by_symbol())
     if not getattr(decision, "allow", False):
         reason = str(getattr(decision, "reason", "engine_denied")).upper()
+        rk = rt.counters["risk_skips"]
+        rk[reason] = rk.get(reason, 0) + 1
         store.update("signals", signal["id"], {
             "execution_status": f"SKIPPED_RISK_{reason}",
             "risk_usd_at_signal": float(getattr(decision, "risk_usd", 0) or 0),
@@ -785,31 +984,53 @@ def package_dispatch(signal: dict, user_id: str, store: Any) -> Optional[bool]:
     lots = float(decision.lots)
     eff_sl = float(decision.adjusted_sl or sl)
 
-    # ---- place via the bridge ----
+    # ---- DRY RUN: mt5.order_check on the EXACT hardened payload (no order
+    # is sent). A non-zero verdict here is a BROKER REJECT (target zero):
+    # alert immediately, fail-closed, never silently drop the signal.
     magic = int(acct_row.get("magic") or 20260914)
     sig_id = str(signal.get("id") or "")
     tps = [float(t) for t in (signal.get("tps") or []) if t]
     broker_tp = 0.0 if sid in NO_BROKER_TP else (tps[0] if tps else 0.0)
+    chk = rt.bpost("/order_check", {
+        "market": market, "direction": signal.get("direction"), "lots": lots,
+        "sl": eff_sl, "tp": broker_tp, "magic": magic,
+        "comment": sig_id,
+        **({"limit_price": float(meta.get("limit_price") or entry)}
+           if order_type == "LIMIT" else {})}, timeout=15) or {}
+    _chk_rc = chk.get("retcode")
+    if not chk.get("ok") or (_chk_rc is not None and int(_chk_rc) != 0):
+        _broker_reject_alert(rt, f"order_check_{order_type.lower()}", market, chk,
+                             "no order was sent (dry-run verdict failed)")
+        store.update("signals", signal["id"], {
+            "execution_status": "SKIPPED_ORDER_CHECK_FAILED",
+            "mt5_note": f"{rt.name} order_check retcode "
+                        f"{chk.get('retcode')}: {chk.get('comment')}"})
+        return True
+
+    # ---- place via the account's OWN bridge (3x fresh-price retries inside) ----
     if order_type == "LIMIT":
         limit_price = float(meta.get("limit_price") or entry)
         expires = str(meta.get("limit_expires_utc") or "")
-        res = bridge_post("/pending", {
+        res = rt.bpost("/pending", {
             "signal_id": sig_id, "symbol": market,
             "direction": signal.get("direction"), "lots": lots,
             "limit_price": limit_price, "sl": eff_sl, "tp": broker_tp,
             "magic": magic}, timeout=15) or {}
     else:
-        res = bridge_post("/execute", {
+        res = rt.bpost("/execute", {
             "signal_id": sig_id, "symbol": market,
             "direction": signal.get("direction"), "lots": lots,
             "sl": eff_sl, "tp": broker_tp, "magic": magic}, timeout=15) or {}
     if not res.get("ok"):
-        note = res.get("error") or res.get("detail") or "bridge rejected"
+        _broker_reject_alert(rt, f"place_{order_type.lower()}", market, res,
+                             "the bridge retried 3x on fresh prices before this")
         store.update("signals", signal["id"], {
             "execution_status": "EXEC_FAILED",
-            "mt5_note": f"{rt.name} placement failed: {note}"})
-        _skip_notify(signal, "placement failed", str(note))
+            "mt5_note": f"{rt.name} placement failed: "
+                        f"{res.get('error') or res.get('detail') or 'bridge rejected'} "
+                        f"(retcode {res.get('retcode') or 'n/a'})"})
         return True
+    rt.counters["placed"] += 1
 
     ticket = str(res.get("ticket") or res.get("order_ticket") or "")
     fill = float(res.get("price") or (limit_price if order_type == "LIMIT" else px) or 0)
@@ -995,10 +1216,11 @@ def accounts_tick() -> Dict[str, Any]:
             symbols.update(rt.markets)
             for m in symbols:
                 try:
-                    q = bridge_get(f"/quote?market={m}", timeout=6) or {}
+                    q = rt.bget(f"/quote?market={m}", timeout=6) or {}
                     bid, ask = float(q.get("bid") or 0), float(q.get("ask") or 0)
                     if bid > 0 and ask > 0:
                         quotes[m] = Quote(bid=bid, ask=ask)
+                        rt._last_quote_ts[m] = time.time()
                 except Exception:
                     pass
             try:
@@ -1010,13 +1232,79 @@ def accounts_tick() -> Dict[str, Any]:
                 closes = rt.report_closed_trades(now)
                 if closes:
                     info["actions"].extend([f"closed:{c}" for c in closes])
+                    rt.counters["closes"] += len(closes)
             except Exception as exc:
                 info["error"] = f"close_report: {type(exc).__name__}: {exc}"
             info["floor"] = _floor_snapshot(rt)
+            # 5) daily summary at the account's own reset boundary
+            try:
+                _maybe_daily_summary(rt, now)
+            except Exception as exc:
+                log.warning("[%s] daily summary failed: %s", rt.name, exc)
         except Exception as exc:
             info["error"] = f"{type(exc).__name__}: {exc}"
         out["accounts"][rt.name] = info
     return out
+
+
+def accounts_monitor_tick() -> Dict[str, Any]:
+    """60s heartbeat pass (owner brief): bridge up, terminal connected,
+    Algo Trading ON, login guard, feed fresh, self-check ok. Failures alert
+    (throttled). One damaged account never blocks the others."""
+    out: Dict[str, Any] = {}
+    for rt in enabled_runtimes():
+        try:
+            hb = rt.heartbeat()
+            fired = rt.monitor_alerts(hb)
+            hb["alerts"] = fired
+            out[rt.name] = hb
+        except Exception as exc:
+            out[rt.name] = {"error": f"{type(exc).__name__}: {exc}"}
+    return out
+
+
+def _maybe_daily_summary(rt: "AccountRuntime", now: datetime) -> None:
+    """Send the per-account daily summary at the account's OWN reset boundary
+    (00:00 UTC Aqua / 17:00 America/New_York Blue Guardian), then reset the
+    counters the next day's summary starts from zero."""
+    tz_name = str(rt.acct.get("risk_config", {}).get("daily_reset_tz")
+                  or (rt.acct.get("risk_config") or {}).get("daily_reset_tz")
+                  or "UTC")
+    try:
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo(tz_name)
+    except Exception:
+        tz = timezone.utc
+    rc = rt.acct.get("risk_config") or {}
+    hour = int(rc.get("daily_reset_hour", 0) or 0)
+    minute = int(rc.get("daily_reset_minute", 0) or 0)
+    local = now.astimezone(tz)
+    boundary = local.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if local < boundary:
+        return
+    key = f"{rt.name}:{boundary.isoformat()}"
+    if rt._last_summary_key == key:
+        return
+    rt._last_summary_key = key
+    c = rt.counters
+    rejects = c["broker_rejects"]
+    skips = c["risk_skips"]
+    floor = _floor_snapshot(rt)
+    try:
+        from ..notifications.service import notify
+        notify(settings.owner_user_id, "DAILY_SUMMARY",
+               f"{rt.name} daily summary ({boundary.strftime('%Y-%m-%d %H:%M')} {tz_name})",
+               f"{rt.name} | mode {rt.mode}\n"
+               f"Equity: {rt.last_equity or 0:,.2f} | Floor: {floor if floor is not None else 'n/a'}\n"
+               f"Signals: {c['signals']} | Trades placed: {c['placed']} | Closes: {c['closes']}\n"
+               f"Risk skips: {skips or 'none'}\n"
+               f"Broker rejects: {len(rejects)} (target 0)"
+               + (f" -> {rejects}" if rejects else ""),
+               )
+    except Exception:
+        pass
+    rt.counters = {"signals": 0, "placed": 0, "risk_skips": {},
+                   "broker_rejects": [], "login_blocks": 0, "closes": 0}
 
 
 def _floor_snapshot(rt: AccountRuntime) -> Optional[float]:
