@@ -117,10 +117,26 @@ def bridge_register(body: RegisterIn, x_bridge_token: str = Header(default="")) 
 
 @router.get("/bridge/status")
 def bridge_status(user_id: str = Depends(get_user_id)) -> Dict[str, Any]:
+    """The SELECTED account's own bridge (per-account terminals); legacy
+    global bridge only for non-package users."""
     from ..config import settings
     from ..execution.mt5 import bridge_get, registered_bridge_url
-    url = registered_bridge_url() or settings.bridge_url or ""
+    from .routes_home import _selected_runtime
+    rt, row = _selected_runtime(user_id)
     started = time.perf_counter()
+    if rt is not None:
+        health = rt.bget("/health", timeout=4)
+        latency = round((time.perf_counter() - started) * 1000)
+        return {
+            "url_set": bool(rt.bridge_url or settings.bridge_url),
+            "source": "account_bridge",
+            "online": bool(health),
+            "latency_ms": latency if health else None,
+            "slot": (health or {}).get("slot"),
+            "account": (row or {}).get("label") or rt.name,
+            "login": rt.expected_login,
+        }
+    url = registered_bridge_url() or settings.bridge_url or ""
     health = bridge_get("/health", timeout=4) if url else None
     latency = round((time.perf_counter() - started) * 1000) if url else None
     return {

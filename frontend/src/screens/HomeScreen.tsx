@@ -177,7 +177,7 @@ export function HomeScreen() {
             />
             <p className="mt-1.5 text-[10px] text-txt-faint">
               {vpsLive
-                ? `MT5 live equity - ${acct.server || "your VPS terminal"}`
+                ? `${acct.account_label ? `${acct.account_label}${acct.account_login ? ` (#${acct.account_login})` : ""} - ` : ""}MT5 live equity${acct.server ? ` - ${acct.server}` : ""}`
                 : acct.goal_balance != null
                   ? "Objective account balance"
                   : "DATA UNAVAILABLE - connect your MT5 bridge"}

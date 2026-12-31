@@ -646,8 +646,9 @@ class AccountRuntime:
             from ..notifications.service import notify
             label = f"{t.symbol} {t.direction}" if t is not None else f"#{ticket}"
             notify(settings.owner_user_id, "TRADE_CLOSED",
-                   f"{self.name}: {label} closed",
-                   f"{self.name} | ticket #{ticket}\nNet P/L: {pnl:+,.2f} USD",
+                   f"[{self.name}] {label} closed",
+                   f"Account: {self.name} (login {self.expected_login or 'n/a'})\n"
+                   f"ticket #{ticket}\nNet P/L: {pnl:+,.2f} USD",
                    signal_id=(t.signal_id if t is not None else None))
         except Exception:
             pass
@@ -1066,8 +1067,9 @@ def package_dispatch(signal: dict, user_id: str, store: Any) -> Optional[bool]:
     try:
         from ..notifications.fmt import ctx_line
         from ..notifications.service import notify
-        notify(user_id, "ENTRY", f"{rt.name}: {market} {signal.get('direction')} "
+        notify(user_id, "ENTRY", f"[{rt.name}] {market} {signal.get('direction')} "
                f"{'LIMIT placed' if order_type == 'LIMIT' else 'EXECUTED'}",
+               f"Account: {rt.name} (login {rt.expected_login or 'n/a'})\n"
                f"{ctx_line(signal)}\n{rt.name} risk engine: "
                f"{getattr(decision, 'effective_risk_usd', 0):,.2f} USD risk, {lots} lots, "
                f"SL {eff_sl}.", signal_id=sig_id)

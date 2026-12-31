@@ -114,8 +114,68 @@ def _store():
     return get_store()
 
 
+def _selected_runtime(user_id: str):
+    """The enabled account runtime matching the SELECTED trading account row
+    (login). None -> the legacy global-bridge engine owns this user."""
+    try:
+        from ..api.routes_accounts import active_account
+        from ..execution.accounts import get_runtimes, load_profiles
+        load_profiles()
+        row = active_account(user_id) or {}
+        login = str(row.get("login") or "")
+        for rt in get_runtimes().values():
+            if rt.enabled and login and rt.expected_login == login:
+                return rt, row
+    except Exception:
+        pass
+    return None, None
+
+
+def _runtime_account_payload(rt, row) -> Dict[str, Any]:
+    """Home account panel FROM THE SELECTED ACCOUNT'S OWN BRIDGE (fixes the
+    always-shows-prop bug: the old path dialed the global bridge)."""
+    snap = rt.account_snapshot() or {}
+    positions = (rt.bget("/positions", timeout=6) or {}).get("positions") or []
+    floating = round(sum(float(p.get("profit") or 0.0) for p in positions), 2)
+    balance = float(snap.get("balance")) if snap.get("balance") is not None else None
+    equity = float(snap.get("equity")) if snap.get("equity") is not None else None
+    open_pl = (equity - balance) if (equity is not None and balance is not None) else None
+    dd_pct = (round(max(0.0, (balance - equity) / balance * 100.0), 2)
+              if (equity is not None and balance and balance > 0) else None)
+    status_word = ("ACTIVE - SCANNING" if rt.mode == "live"
+                   else "ADVISORY ONLY (record_only)")
+    return {
+        "account_label": (row or {}).get("label") or rt.name,
+        "account_login": rt.expected_login,
+        "balance": balance,
+        "equity": equity,
+        "currency": snap.get("currency") or "USD",
+        "open_pl": round(open_pl, 2) if open_pl is not None else None,
+        "floating_usd": floating,
+        "open_positions": len(positions),
+        "drawdown_pct": dd_pct,
+        "today_pl_usd": None,          # walls are the engine's job (dispatch-time)
+        "daily_target_usd": None,
+        "daily_limit_usd": None,
+        "remaining_target_usd": None,
+        "hit_target": False,
+        "hit_loss": False,
+        "trading_status": status_word,
+        "execution_mode": "vps",       # UI contract: vps+bridge_online -> broker truth
+        "execution_enabled": rt.mode == "live",
+        "engine_mode": rt.mode,
+        "bridge_online": bool(snap.get("bridge_up")),
+        "server": snap.get("server"),
+    }
+
+
 def _account_and_status(user_id: str) -> Dict[str, Any]:
-    """Broker-truth account + engine walls + execution mode (one snapshot)."""
+    """Broker-truth account + engine walls + execution mode (one snapshot).
+    Package accounts (per-account bridges) follow the SELECTED row; only the
+    legacy global-bridge path falls through to exec_status()."""
+    rt, row = _selected_runtime(user_id)
+    if rt is not None:
+        return _runtime_account_payload(rt, row)
     from ..engine.daily import daily_state
     from ..execution.mt5 import status as exec_status
     ex = exec_status(user_id)
