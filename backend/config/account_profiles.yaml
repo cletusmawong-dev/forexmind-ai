@@ -32,7 +32,7 @@ accounts:
     execution_mode: "record_only"       # STEP 6: start record_only until run_startup_self_check() is 0-error, then owner flips to "live"
     firm: "aqua_2step_pro"
     broker: "AquaFunded"
-    broker_login: "963812"              # the LIVE Aqua account (~$5,027) - on the NEW slot-2 terminal
+    broker_login: "1015613"             # the LIVE Aqua $5k account (~$5,027) - owner corrected 2026-12-31 (was 963812); NEW slot-2 terminal
     # owner decision 2026-12-31: the NEW second MT5 terminal serves LILFISH
     bridge_url: "http://172.18.0.1:8701"   # slot-2 bridge on the VPS host
     bridge_token: "fxm-56fc0246fa3e92351ff959c66539222989c96c7d"
