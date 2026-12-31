@@ -96,15 +96,21 @@ done < <(find / -xdev -maxdepth 9 -path '*/drive_c/*' -name 'terminal64.exe' \
 
 ((${#CANDS[@]})) || { echo "ERROR: no Wine prefix with drive_c found anywhere."; exit 1; }
 
+# explicit override (slot-2 points at the COPIED install in its own prefix)
+if [[ -n "$TERMINAL_ARG" && -n "$PREFIX_ARG" ]]; then
+  TERMINAL="$TERMINAL_ARG" ; PREFIX="$PREFIX_ARG"
+elif [[ -n "$TERMINAL_ARG" ]]; then
+  TERMINAL="$TERMINAL_ARG" ; PREFIX="$(dirname "$(dirname "$(dirname "$TERMINAL_ARG")")")"
+else
 # pick the first candidate that actually contains MT5
 TERMINAL="" ; PREFIX=""
 for p in "${CANDS[@]}"; do
   hit="$(find "$p/drive_c" -maxdepth 6 -iname 'terminal64.exe' -not -path '*/system32/*' 2>/dev/null | head -1 || true)"
   if [[ -n "$hit" ]]; then TERMINAL="$hit"; PREFIX="$p"; break; fi
 done
+fi
 [[ -n "$TERMINAL" ]] || {
-  echo "ERROR: Wine prefix(es) found (${CANDS[*]}) but none contains terminal64.exe."
-  echo "       If MT5 lives elsewhere: rerun with --prefix /path/to/prefix"
+  echo "ERROR: no terminal64.exe (pass --terminal + --prefix for slot setups)."
   exit 1
 }
 if [[ -n "$DISPLAY_ARG" ]]; then DISPLAY_VAL="$DISPLAY_ARG"; else DISPLAY_VAL="${DETECTED_DISPLAY:-${DISPLAY:-:0}}"; fi

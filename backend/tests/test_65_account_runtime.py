@@ -72,11 +72,14 @@ def test_login_guard_match_passes(lilfish_rt, monkeypatch):
 
 def test_login_guard_unset_profile_refuses(tmp_path):
     cfg = acc.load_profiles(force=True)
-    acct = dict(cfg["accounts"]["PROP_PASS_AQUA"])   # broker_login: null today
+    acct = dict(cfg["accounts"]["PROP_PASS"])        # blue_guardian: no broker_login
     acct["trade_manager_state_file"] = str(tmp_path / "tm.json")
-    rt = AccountRuntime("PROP_PASS_AQUA", acct)
+    rt = AccountRuntime("PROP_PASS", acct)
     ok, why = rt.verified_terminal_login()
     assert not ok and "unset" in why
+    # the optional-snapshot form (heartbeat/dispatch reuse)
+    ok2, why2 = rt.verified_terminal_login({"login": "1", "equity": 1.0, "balance": 1.0})
+    assert not ok2 and "unset" in why2
 
 
 def test_dispatch_refuses_on_terminal_mismatch(lilfish_rt, monkeypatch, tmp_path):
@@ -101,10 +104,11 @@ def test_dispatch_refuses_on_terminal_mismatch(lilfish_rt, monkeypatch, tmp_path
 # 2. per-account bridge routing (slot 2 on :8701 for PROP_PASS_AQUA)
 # ---------------------------------------------------------------------------
 def test_bpost_uses_the_account_bridge_url(tmp_path, monkeypatch):
+    # owner mapping 2026-12-31: LILFISH -> the NEW slot-2 terminal (:8701)
     cfg = acc.load_profiles(force=True)
-    acct = dict(cfg["accounts"]["PROP_PASS_AQUA"])
+    acct = dict(cfg["accounts"]["LILFISH"])
     acct["trade_manager_state_file"] = str(tmp_path / "tm.json")
-    rt = AccountRuntime("PROP_PASS_AQUA", acct)
+    rt = AccountRuntime("LILFISH", acct)
     assert rt.bridge_url == "http://172.18.0.1:8701"
     calls: List[Tuple[str, dict]] = []
 
@@ -123,10 +127,12 @@ def test_bpost_uses_the_account_bridge_url(tmp_path, monkeypatch):
 
 
 def test_bget_falls_back_to_the_global_bridge(tmp_path, monkeypatch):
+    # owner mapping 2026-12-31: PROP_PASS_AQUA -> the existing terminal on the
+    # slot-1 global bridge (no bridge_url)
     cfg = acc.load_profiles(force=True)
-    acct = dict(cfg["accounts"]["LILFISH"])          # no bridge_url -> global
+    acct = dict(cfg["accounts"]["PROP_PASS_AQUA"])
     acct["trade_manager_state_file"] = str(tmp_path / "tm.json")
-    rt = AccountRuntime("LILFISH", acct)
+    rt = AccountRuntime("PROP_PASS_AQUA", acct)
     assert rt.bridge_url is None
     monkeypatch.setattr(acc, "bridge_get", lambda path, timeout=8: {"bid": 1})
     assert rt.bget("/quote?market=XAUUSD") == {"bid": 1}
@@ -134,9 +140,9 @@ def test_bget_falls_back_to_the_global_bridge(tmp_path, monkeypatch):
 
 def test_broker_broker_routes_via_its_runtime(tmp_path, monkeypatch):
     cfg = acc.load_profiles(force=True)
-    acct = dict(cfg["accounts"]["PROP_PASS_AQUA"])
+    acct = dict(cfg["accounts"]["LILFISH"])
     acct["trade_manager_state_file"] = str(tmp_path / "tm.json")
-    rt = AccountRuntime("PROP_PASS_AQUA", acct)
+    rt = AccountRuntime("LILFISH", acct)
     sent: List[Tuple[str, dict]] = []
     monkeypatch.setattr(rt, "bpost",
                         lambda path, payload, timeout=15: sent.append((path, payload)) or {"ok": True})
@@ -151,7 +157,7 @@ def _live_engine_env(rt: AccountRuntime, monkeypatch, chk: dict) -> None:
     """Make the dispatch path reach the order_check gate with mocks only."""
     monkeypatch.setattr(acc, "account_for_strategy", lambda sid: rt)
     monkeypatch.setattr(rt, "verified_terminal_login",
-                        lambda: (True, ""))
+                        lambda snap=None: (True, ""))
     monkeypatch.setattr(rt, "account_snapshot",
                         lambda: _snap(rt.expected_login or "963812"))
     monkeypatch.setattr(rt, "resolve_broker_account", lambda: {"magic": 20260914})
@@ -192,6 +198,32 @@ def test_order_check_pass_places_and_counts(lilfish_rt, monkeypatch):
     assert package_dispatch(sig, "cletusmawa", store) is True
     assert store.docs["SIG-G3"]["execution_status"] == "EXECUTED_MANAGED"
     assert rt.counters["placed"] == 1 and rt.counters["signals"] == 1
+
+
+def test_bridge_circuit_breaker_fast_fails(tmp_path, monkeypatch):
+    """A dead slot-2 bridge must not eat timeouts on every tick: after one
+    failure the breaker stays open for 60s and bget/bpost fail instantly."""
+    cfg = acc.load_profiles(force=True)
+    acct = dict(cfg["accounts"]["LILFISH"])
+    acct["trade_manager_state_file"] = str(tmp_path / "tm.json")
+    rt = AccountRuntime("LILFISH", acct)
+    calls = {"n": 0}
+
+    class Boom:
+        def __init__(self, *a, **k):
+            raise RuntimeError("connection refused")
+
+    def fake_get(url, **kw):
+        calls["n"] += 1
+        raise RuntimeError("connection refused")
+
+    monkeypatch.setattr("requests.get", fake_get)
+    t0 = __import__("time").time()
+    for _ in range(5):
+        assert rt.bget("/account") is None
+    assert calls["n"] == 1                        # breaker open -> no more dials
+    assert rt._bridge_down_until > t0
+    assert rt.bpost("/order_check", {})["error"].startswith("bridge down")
 
 
 def test_record_only_counts_as_a_risk_skip(lilfish_rt, monkeypatch):

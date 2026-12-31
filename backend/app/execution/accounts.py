@@ -197,6 +197,10 @@ class AccountRuntime:
         self._last_alert_ts: Dict[str, float] = {}       # alert key -> ts (throttle)
         self._last_summary_key: Optional[str] = None     # daily summary marker
         self.last_equity: Optional[float] = None
+        # circuit breaker: a DEAD per-account bridge (slot-2 not installed yet)
+        # must not eat 8-15s timeouts on every 10s tick - fast-fail for 60s,
+        # then one re-probe
+        self._bridge_down_until: float = 0.0
         # per-day counters (reset at the account's daily summary)
         self.counters: Dict[str, Any] = {"signals": 0, "placed": 0,
                                          "risk_skips": {}, "broker_rejects": [],
@@ -213,13 +217,17 @@ class AccountRuntime:
             from ..execution.mt5 import exec_hard_off
             if exec_hard_off():
                 return None
+            if time.time() < self._bridge_down_until:
+                return None          # breaker open - fast-fail
             try:
                 import requests as _rq
                 r = _rq.get(f"{self.bridge_url}{path}",
                             headers={"X-Bridge-Token": self.bridge_token or ""},
                             timeout=timeout)
+                self._bridge_down_until = 0.0
                 return r.json() if r.status_code == 200 else None
             except Exception:
+                self._bridge_down_until = time.time() + 60.0
                 return None
         return bridge_get(path, timeout=timeout)
 
@@ -228,12 +236,15 @@ class AccountRuntime:
             from ..execution.mt5 import exec_hard_off
             if exec_hard_off():
                 return {"error": "execution disabled (kill switch)"}
+            if time.time() < self._bridge_down_until:
+                return {"error": "bridge down (circuit breaker open)"}
             try:
                 import requests as _rq
                 r = _rq.post(f"{self.bridge_url}{path}",
                              headers={"X-Bridge-Token": self.bridge_token or "",
                                       "Content-Type": "application/json"},
                              json=payload, timeout=timeout)
+                self._bridge_down_until = 0.0
                 try:
                     body = r.json()
                 except Exception:
@@ -241,6 +252,7 @@ class AccountRuntime:
                 body.setdefault("http_status", r.status_code)
                 return body if isinstance(body, dict) else {"error": "bad bridge body"}
             except Exception as exc:
+                self._bridge_down_until = time.time() + 60.0
                 return {"error": f"bridge unreachable: {type(exc).__name__}"}
         return bridge_post(path, payload, timeout=timeout)
 
@@ -340,7 +352,7 @@ class AccountRuntime:
             pass
         return None
 
-    def verified_terminal_login(self) -> Tuple[bool, str]:
+    def verified_terminal_login(self, snap: Optional[Dict[str, Any]] = None) -> Tuple[bool, str]:
         """(ok, reason): the TERMINAL's real login must equal the profile's
         broker_login. Unset broker_login or a mismatch = refuse, never guess
         (owner STOP check 2026-12-31: the row said 963812 while the terminal
@@ -348,7 +360,7 @@ class AccountRuntime:
         if not self.expected_login:
             return False, (f"accounts.{self.name}.broker_login is unset in "
                            "account_profiles.yaml - terminal login cannot be verified")
-        snap = self.account_snapshot()
+        snap = snap if snap is not None else self.account_snapshot()
         if snap is None:
             return False, f"bridge for {self.name} unreachable - terminal login unverifiable"
         actual = str(snap.get("login") or "")
@@ -359,13 +371,14 @@ class AccountRuntime:
         return True, ""
 
     def heartbeat(self) -> Dict[str, Any]:
-        """Per-account health (owner brief: every minute). Any False -> alert."""
+        """Per-account health (owner brief: every minute). Any False -> alert.
+        ONE snapshot per pass (verified_terminal_login reuses it)."""
         hb: Dict[str, Any] = {"account": self.name, "mode": self.mode}
         snap = self.account_snapshot()
         hb["bridge_up"] = bool(snap and snap.get("bridge_up"))
         hb["terminal_connected"] = bool(snap and snap.get("connected"))
         hb["trade_allowed"] = (None if snap is None else snap.get("trade_allowed"))
-        ok_login, why_login = self.verified_terminal_login()
+        ok_login, why_login = self.verified_terminal_login(snap)
         hb["login_ok"] = ok_login
         hb["login_detail"] = why_login
         now = time.time()
@@ -911,7 +924,8 @@ def package_dispatch(signal: dict, user_id: str, store: Any) -> Optional[bool]:
     # 963812 while the MT5 terminal is actually logged into another account
     # (that is exactly what was found live). Verify the TERMINAL's login
     # against the profile's broker_login - fail-closed on any mismatch.
-    ok_login, why_login = rt.verified_terminal_login()
+    _guard_snap = rt.account_snapshot()
+    ok_login, why_login = rt.verified_terminal_login(_guard_snap)
     if not ok_login:
         rt.counters["login_blocks"] += 1
         status = ("SKIPPED_BROKER_LOGIN_UNSET"
@@ -924,7 +938,7 @@ def package_dispatch(signal: dict, user_id: str, store: Any) -> Optional[bool]:
 
     # ---- engine decision (the ONLY sizing authority) ----
     now = datetime.now(timezone.utc)
-    snap = rt.account_snapshot()
+    snap = _guard_snap
     if snap is None:
         store.update("signals", signal["id"], {
             "execution_status": "SKIPPED_BRIDGE_UNAVAILABLE",

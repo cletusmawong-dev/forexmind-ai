@@ -1,35 +1,37 @@
 #!/usr/bin/env bash
 # =============================================================================
 # ForexMind - SECOND MT5 TERMINAL + slot-2 bridge (Linux VPS, Wine)
-# Owner brief 2026-12-31, item 2: a fully separate terminal for the Aqua
-# 2-Step Pro CHALLENGE account (its own Wine prefix, portable mode), a second
-# bridge instance on :8701, auto-start on reboot, auto-reconnect, bridge
-# auto-restarts via systemd, 1-minute watchdog revives a dead slot.
 #
-# USAGE (from the repo root on the VPS) - owner decision 2026-12-31: the NEW
-# terminal serves LILFISH (the LIVE Aqua 963812); the already-logged-in
-# terminal (999686) stays the PROP-firm challenge terminal on the slot-1
-# bridge (no changes there).
+# Owner decision 2026-12-31: the NEW terminal serves LILFISH (the LIVE Aqua
+# 963812). The already-logged-in terminal (999686) stays the PROP-firm
+# challenge terminal on the slot-1 bridge - nothing there is touched.
+#
+# STRATEGY (v2, after the v1 installer hang): NEVER run the MetaQuotes GUI
+# installer on a headless display. Instead COPY the proven, working MT5
+# installation from terminal 1 into a brand-new Wine prefix and run it in
+# PORTABLE mode (its own data folder) - same binaries, fully separate login
+# and data, no download, no GUI.
+#
+# USAGE (from the repo root on the VPS):
 #   sudo bash deploy/vps/setup_slot2_linux.sh \
-#     --login 963812 \
-#     --server 'AquaFunded-Server' \
-#     --password '<LIVE_963812_PASSWORD>' \
-#     --bridge-host 172.18.0.1
+#     --login 963812 --server 'AquaFunded-Server' \
+#     --password '<LIVE_963812_PASSWORD>' --bridge-host 172.18.0.1
 #
 # What it does:
-#   1. installs MT5 into its OWN Wine prefix (/home/forexmind/.mt5_challenge,
-#      portable mode) - never touches terminal 1 or its prefix
-#   2. installs Windows Python + the MetaTrader5 package inside that prefix
-#   3. creates systemd service forexmind-bridge-slot2 (:8701, auto-login,
-#      Restart=always, enabled on boot)
-#   4. registers the slot with the 1-minute watchdog (watchdog_slots.py)
-#   5. opens ufw for 8701 on the docker gateway + verifies /health
+#   1. resolves the REAL MT5 owner user + terminal-1 install (never /root)
+#   2. creates a fresh Wine prefix (/home/<owner>/.mt5_lilfish) via wineboot
+#   3. copies terminal 1's "Program Files/MetaTrader 5" into it (portable)
+#   4. installs Windows Python + deps inside the new prefix
+#   5. systemd forexmind-bridge-slot2 (:8701, MT5_LOGIN auto-login,
+#      MT5_PORTABLE=1, Restart=always, enabled on boot) + Xvfb :100 service
+#   6. registers with the 1-minute watchdog (revives a dead slot)
+#   7. ufw + /health verification loop
 # =============================================================================
 set -euo pipefail
 
 LOGIN="" ; SERVER="AquaFunded-Server" ; PASSWORD="" ; BRIDGE_HOST="172.18.0.1"
 PORT="8701" ; SLOT="2" ; TOKEN="fxm-56fc0246fa3e92351ff959c66539222989c96c7d"
-PREFIX="$HOME/.mt5_challenge" ; DISPLAY=":100"
+PREFIX_ARG="" ; DISPLAY_VAL=":100" ; SERVICE="forexmind-bridge-slot2"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --login)       LOGIN="$2"; shift 2 ;;
@@ -37,70 +39,88 @@ while [[ $# -gt 0 ]]; do
     --password)    PASSWORD="$2"; shift 2 ;;
     --bridge-host) BRIDGE_HOST="$2"; shift 2 ;;
     --port)        PORT="$2"; shift 2 ;;
+    --slot)        SLOT="$2"; shift 2 ;;
+    --service)     SERVICE="$2"; shift 2 ;;
     --token)       TOKEN="$2"; shift 2 ;;
-    --prefix)      PREFIX="$2"; shift 2 ;;
-    --display)     DISPLAY="$2"; shift 2 ;;
+    --prefix)      PREFIX_ARG="$2"; shift 2 ;;
+    --display)     DISPLAY_VAL="$2"; shift 2 ;;
     *) echo "unknown arg $1"; exit 1 ;;
   esac
 done
 [[ -n "$LOGIN" && -n "$PASSWORD" ]] || {
-  echo "ERROR: --login '<challenge login>' and --password '<challenge password>' are required"; exit 1; }
-[[ $EUID -ne 0 ]] && { echo "ERROR: run with sudo"; exit 1; }
+  echo "ERROR: --login and --password are required (LILFISH = 963812)"; exit 1; }
+[[ $EUID -eq 0 ]] || { echo "ERROR: run with sudo"; exit 1; }
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-echo "==> [1/6] Wine + Xvfb present?"
-command -v wine >/dev/null || { echo "ERROR: wine not installed (see NEW_VPS_MIGRATION.md Phase A)"; exit 1; }
-# second Xvfb display for terminal 2 (terminal 1 uses :99)
-if ! pgrep -f "Xvfb $DISPLAY" >/dev/null 2>&1; then
-  echo "    starting Xvfb $DISPLAY"
-  sudo -u "$(logname 2>/dev/null || echo $SUDO_USER)" \
-    sh -c "Xvfb $DISPLAY -screen 0 1280x900x24 >/dev/null 2>&1 &" || true
-  sleep 1
+
+echo "==> [1/7] Resolving the REAL MT5 owner + terminal-1 install (never /root)"
+OWNER=""
+T1_PREFIX=""
+for pid in $(pgrep -x wineserver 2>/dev/null || true); do
+  ENV_FILE="/proc/$pid/environ"
+  [[ -r "$ENV_FILE" ]] || continue
+  P="$(tr '\0' '\n' < "$ENV_FILE" 2>/dev/null | grep '^WINEPREFIX=' | cut -d= -f2- || true)"
+  U="$(stat -c '%U' "/proc/$pid" 2>/dev/null || true)"
+  if [[ -n "$P" ]]; then T1_PREFIX="$P"; OWNER="${OWNER:-$U}"; break; fi
+done
+[[ -n "$OWNER" ]] || OWNER="$(logname 2>/dev/null || echo "${SUDO_USER:-forexmind}")"
+OWNER_HOME="$(getent passwd "$OWNER" | cut -d: -f6)"
+[[ -n "$OWNER_HOME" ]] || { echo "ERROR: no home for user '$OWNER'"; exit 1; }
+[[ "$OWNER" == "root" ]] && { echo "ERROR: MT5 owner resolved to root - aborting (run as the MT5 user via sudo)"; exit 1; }
+if [[ -z "$T1_PREFIX" ]]; then
+  for d in "$OWNER_HOME/.wine" "$OWNER_HOME"/.wine-*; do
+    [[ -d "$d" ]] && T1_PREFIX="$d" && break
+  done
 fi
+[[ -n "$T1_PREFIX" && -d "$T1_PREFIX" ]] || { echo "ERROR: terminal-1 Wine prefix not found under $OWNER_HOME"; exit 1; }
+T1_DIR="$(find "$T1_PREFIX/drive_c/Program Files" -maxdepth 3 -type d -iname 'MetaTrader 5*' 2>/dev/null | head -1)"
+T1_EXE="$(find "$T1_PREFIX/drive_c/Program Files" -maxdepth 5 -iname 'terminal64.exe' 2>/dev/null | head -1)"
+[[ -n "$T1_EXE" ]] || { echo "ERROR: terminal64.exe not found in $T1_PREFIX"; exit 1; }
+T1_DIR="$(dirname "$T1_EXE")"
+PREFIX="${PREFIX_ARG:-$OWNER_HOME/.mt5_lilfish}"
+echo "    owner        : $OWNER ($OWNER_HOME)"
+echo "    terminal-1   : $T1_DIR (prefix $T1_PREFIX) - UNTOUCHED"
+echo "    new prefix   : $PREFIX (portable)"
+echo "    display      : $DISPLAY_VAL"
+
+echo "==> [2/7] Persistent Xvfb $DISPLAY_VAL for the new terminal"
 cat > /etc/systemd/system/forexmind-xvfb2.service <<EOF
 [Unit]
-Description=Xvfb display $DISPLAY for ForexMind MT5 slot 2
+Description=Xvfb display $DISPLAY_VAL for ForexMind MT5 slot $SLOT
 After=multi-user.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/Xvfb $DISPLAY -screen 0 1280x900x24
+User=$OWNER
+Environment=HOME=$OWNER_HOME
+ExecStart=/usr/bin/Xvfb $DISPLAY_VAL -screen 0 1280x900x24
 Restart=always
 
 [Install]
 WantedBy=multi-user.target
 EOF
 systemctl daemon-reload && systemctl enable --now forexmind-xvfb2.service >/dev/null 2>&1 || true
+sleep 1
 
-echo "==> [2/6] Installing MT5 into $PREFIX (portable; terminal 1 untouched)"
-mkdir -p "$PREFIX"
-MT5SETUP=""
-for cand in "$HOME/mt5setup.exe" "$REPO_DIR/vps/mt5setup.exe" \
-            "$HOME/.wine/drive_c/Program Files/MetaTrader 5/mt5setup.exe"; do
-  [[ -f "$cand" ]] && MT5SETUP="$cand" && break
-done
-if [[ -z "$MT5SETUP" ]]; then
-  MT5SETUP="/tmp/mt5setup.exe"
-  echo "    downloading the MetaQuotes MT5 installer (cached to /tmp)"
-  wget -q -O "$MT5SETUP" "https://download.mql5.com/cdn/web/metaquotes.software.corp/mt5/mt5setup.exe"
-fi
-WINEPREFIX="$PREFIX" WINEDEBUG=-all wine "$MT5SETUP" /auto || true
+echo "==> [3/7] Fresh Wine prefix + COPY of the proven terminal (no GUI installer)"
+sudo -u "$OWNER" env HOME="$OWNER_HOME" WINEPREFIX="$PREFIX" WINEDEBUG=-all \
+  timeout 300 wineboot -i >/dev/null 2>&1 || true
+mkdir -p "$PREFIX/drive_c/Program Files"
+rm -rf "$PREFIX/drive_c/Program Files/MetaTrader 5"
+cp -a "$T1_DIR" "$PREFIX/drive_c/Program Files/MetaTrader 5"
+chown -R "$OWNER:$OWNER" "$PREFIX"
 TERM_EXE="$PREFIX/drive_c/Program Files/MetaTrader 5/terminal64.exe"
-[[ -f "$TERM_EXE" ]] || TERM_EXE="$(find "$PREFIX/drive_c/Program Files" -name terminal64.exe 2>/dev/null | head -1)"
-[[ -f "$TERM_EXE" ]] || { echo "ERROR: terminal64.exe not found in the new prefix"; exit 1; }
-echo "    terminal: $TERM_EXE"
+[[ -f "$TERM_EXE" ]] || { echo "ERROR: copy failed - terminal64.exe missing"; exit 1; }
+echo "    copied: $TERM_EXE (portable data folder lives inside the install)"
 
-echo "==> [3/6] Installing the slot-2 bridge service (auto-login, Restart=always)"
-# linux_setup.sh installs Windows Python + deps into the prefix and writes
-# /etc/forexmind-bridge-slot2.env + the systemd unit (enabled on boot)
-sudo -E env HOME="$HOME" bash "$REPO_DIR/vps/linux_setup.sh" \
-  --token "$TOKEN" --port "$PORT" --slot "$SLOT" \
-  --service "forexmind-bridge-slot$SLOT" \
-  --prefix "$PREFIX" --display "$DISPLAY" \
-  --terminal "$TERM_EXE" --bridge-host "$BRIDGE_HOST" \
+echo "==> [4/7] Slot-$SLOT bridge service (auto-login $LOGIN@$SERVER, Restart=always)"
+sudo -E env HOME="$OWNER_HOME" bash "$REPO_DIR/vps/linux_setup.sh" \
+  --token "$TOKEN" --port "$PORT" --slot "$SLOT" --service "$SERVICE" \
+  --prefix "$PREFIX" --display "$DISPLAY_VAL" --terminal "$TERM_EXE" \
+  --bridge-host "$BRIDGE_HOST" \
   --login "$LOGIN" --password "$PASSWORD" --server "$SERVER"
 
-echo "==> [4/6] Registering slot $SLOT with the 1-minute watchdog"
+echo "==> [5/7] Registering slot $SLOT with the 1-minute watchdog"
 mkdir -p /opt/forexmind/secrets/accounts
 cat > /opt/forexmind/secrets/accounts/$SLOT.env <<EOF
 BRIDGE_TOKEN=$TOKEN
@@ -132,20 +152,26 @@ EOF
 systemctl daemon-reload && systemctl enable --now forexmind-watchdog-slots.timer >/dev/null 2>&1 || true
 fi
 
-echo "==> [5/6] Firewall (ufw) - the API container reaches the host on $BRIDGE_HOST:$PORT"
+echo "==> [6/7] Firewall (ufw) - API container reaches the host on $BRIDGE_HOST:$PORT"
 if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active"; then
   ufw allow "$PORT/tcp" >/dev/null && echo "    ufw: TCP $PORT allowed"
 fi
 
-echo "==> [6/6] Health check (first Wine/MT5 start can take ~30s)"
-for i in $(seq 1 12); do
+echo "==> [7/7] Health check (first Wine start of the copied terminal can take ~30-60s)"
+UP=0
+for i in $(seq 1 24); do
   sleep 5
   if curl -sf -m 8 -H "X-Bridge-Token: $TOKEN" "http://127.0.0.1:$PORT/health"; then
     echo ""
-    echo "SUCCESS - slot-2 bridge is UP on :$PORT (login $LOGIN@$SERVER)."
-    echo "LILFISH now routes through this terminal (broker_login 963812, yaml already set)."
-    exit 0
+    echo "SUCCESS - slot-$SLOT bridge is UP on :$PORT (login $LOGIN@$SERVER, portable)."
+    UP=1
+    break
   fi
 done
-echo "    not answering yet - check: journalctl -u forexmind-bridge-slot$SLOT -n 50"
-exit 1
+if [[ "$UP" != "1" ]]; then
+  echo "    not answering yet - check: journalctl -u $SERVICE -n 50"
+  exit 1
+fi
+echo "Next: nothing - LILFISH already routes here (account_profiles.yaml)."
+echo "Cleanup note: a leftover /root/.mt5_challenge from the v1 attempt can be removed:"
+echo "  sudo rm -rf /root/.mt5_challenge"
