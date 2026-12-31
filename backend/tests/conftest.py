@@ -7,6 +7,9 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # allow tests to import sibling test modules regardless of the pytest cwd
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# Lilfish+Prop package tests import their modules as top-level "risk"/
+# "execution" packages (the package's own layout) - expose backend/app
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app"))
 
 from app.core.indicators import resample_ohlcv  # noqa: E402
 

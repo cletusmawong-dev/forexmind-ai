@@ -189,6 +189,44 @@ def execution_status(user_id: str = Depends(get_user_id)):
     return status(user_id)
 
 
+@router.get("/execution/accounts")
+def execution_accounts(user_id: str = Depends(get_user_id)):
+    """LILFISH + PROP package account runtimes (config, engines, floors)."""
+    from ..execution.accounts import enabled_runtimes, get_runtimes, self_check_status
+    try:
+        runtimes = get_runtimes()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"account runtime error: {exc}")
+    out = {"self_check": self_check_status(), "accounts": {}}
+    for name, rt in runtimes.items():
+        floor = None
+        try:
+            floor = (round(float(rt.engine.current_floor), 2)
+                     if rt.kind == "lilfish" else round(float(rt.engine.current_floors()[0]), 2))
+        except Exception:
+            pass
+        out["accounts"][name] = {
+            "enabled": rt.enabled, "mode": rt.mode, "kind": rt.kind,
+            "firm": rt.acct.get("firm"), "broker": rt.acct.get("broker"),
+            "strategy_ids": rt.active_strategy_ids(),
+            "provisioned": bool(rt.resolve_broker_account()),
+            "floor": floor,
+            "open_trades": len(rt.tm.trades),
+        }
+    return out
+
+
+@router.post("/execution/selfcheck")
+def execution_selfcheck(user_id: str = Depends(get_user_id)):
+    """Re-run the package launch self-check on demand (live gate evidence)."""
+    if user_id != settings.owner_user_id:
+        raise HTTPException(status_code=403, detail="owner only")
+    from ..execution.accounts import run_self_check
+    rep = run_self_check(force=True)
+    return {"ok": rep.get("ok"), "errors": rep.get("errors"),
+            "warnings": rep.get("warnings")}
+
+
 @router.post("/execution/mode")
 def execution_mode(body: dict, user_id: str = Depends(get_user_id)):
     """Choose how orders are placed: off | manual (your MT5 PC) | vps bridge."""

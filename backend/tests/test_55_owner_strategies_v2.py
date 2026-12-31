@@ -240,7 +240,7 @@ def test_backtests_run_and_use_the_declared_rrs():
     from strategy_harness import synth_frame
     from app.strategies import all_strategies, OWNER_STRATEGY_IDS as _ids
     import pytest as _pt
-    if not _ids:
+    if "strategy_r16_gold_choch_30m" not in _ids:
         _pt.skip("WIPE 4 (2026-12-28): registry empty - reactivates with the new book")
     for sid in sorted(all_strategies()):
         s = all_strategies()[sid]

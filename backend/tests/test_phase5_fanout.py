@@ -192,6 +192,11 @@ def test_daily_loss_cap_blocks_only_that_account(env, monkeypatch):
 
 
 def test_combined_gold_cap_stops_the_second_account(env, monkeypatch):
+    import pytest as _pt
+    from app.risk.strategy_rules import rules_for as _rf
+    if not _rf("strategy_gold_asia_range_bo"):
+        _pt.skip("FINAL BOOK dollar-risk rows removed with owner wipe 2026-12-30 - "
+                 "gold-cap arithmetic for the package accounts lives in the risk engines")
     env.create("settings", {"combined_gold_cap_usd": 100}, doc_id="book_risk")
     _gold = "strategy_gold_asia_range_bo"          # a registered gold id
     env.create("trading_accounts", _account(2, risk_per_trade_usd=50,

@@ -1,521 +1,429 @@
-"""NEW BOOK v2 trade manager (IMPLEMENTATION_GUIDE-2.md section 4, owner
-directive 2026-12-30 #1 - top priority).
+"""
+Persistent VPS-safe Trade Manager for ForexMind AI (supports LILFISH + PROP_PASS simultaneously).
 
-A persistent, restart-safe manager for the six v2 modules. ALL state lives on
-the signal docs (Supabase) - a restart re-derives everything from the broker
-+ the docs, nothing is held only in memory.
-
-Per-module plan:
-  R16 gold CHoCH 30M  LIMIT @ metadata.limit_price, cancel at
-                      metadata.limit_expires_utc (3h) or if SL touched pre-fill.
-                      Partials 1/3 at +1R (then BE), 1/3 at +2R, rest at +3R.
-                      Close after 48h.               [guide section 4]
-  R3 TSMOM H1 v2      LIMIT 0.75 ATR pullback, 6h expiry. 50% at +1R (then BE),
-                      rest at +3R (measured from the ACTUAL fill). Close 96h.
-  R15 US100/BTC       MARKET at the checkpoint. NO TP. Flat 15:55 ET
-                      (metadata.flat_time_utc, DST-aware; recovered after a
-                      restart because the check re-runs every tick).
-  R3 RSI2 daily v2    MARKET BUY at the next daily open (00:00 UTC, staged).
-                      NO TP. Exit at the UTC daily close when D1 close > SMA5,
-                      or after 10 trading days (entry day = 1). Holds weekends.
-  Dark Venus v2       MARKET, broker TP 2.5R attached at entry. Close after 16h.
-
-Common: Friday 20:00 UTC close + cancel pendings (no new entries: DV from
-18:00, limit strategies from 20:00 - enforced in the entry gates); equity
-sizing via equity_sizing_v2; $25 base risk until equity >= $5,000 (owner
-directive #5, reduced stays $7.50); every action notifies + is persisted.
-
-Signals are staged here only when the strategy doc's execution == "managed"
-(record_only keeps the whole book research-only, owner directive).
+Handles:
+  * Idempotent signal IDs (prevents duplicate orders across retries / restarts)
+  * Missed-signal recovery grace window (acts on slightly late bar-closes, rejects stale bars)
+  * Pending LIMIT orders: expiry (3h/6h), cancel-if-SL-touched, partial/full fill transitions
+  * Open position management:
+      - Breakeven / profit-lock moves (+0.75R -> +0.15R for US100 A+ Morning; TP1 -> BE)
+      - Partial closes (1/3-1/3-1/3 for R16; 50% at 1R for R3-TSMOM)
+      - EOD flat (15:55 America/New_York DST-aware; 16:00 UTC for EURUSD Asian BO; Fri 20:00 UTC)
+      - Max-hold time exits (16h DV, 48h R16, 96h R3-TSMOM, 120h S2-B, 10 trading days R3-RSI2)
+      - Signal exits (R3-RSI2 D1 close > SMA5)
+      - Blue Guardian Funded 2-minute minimum hold guard (on non-emergency exits)
+  * Atomic JSON persistence + broker reconciliation on VPS restart
+  * Heartbeat timestamp, structured logging, and alert callback hook (e.g. Telegram)
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
+import math
+import os
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Protocol
 
-from ..config import settings
-from ..db.store import get_store
-from ..notifications.service import notify
-from ..risk.strategy_rules import (DARK_VENUS_V2_GROUP, NEW_BOOK_IDS,
-                                   R3_V2_GROUP, R16_R15_BASE_RISK)
-from .mt5 import bridge_get, bridge_post, exec_hard_off, user_mode
+log = logging.getLogger("forexmind.trade_manager")
 
-log = logging.getLogger("fxm.trade_manager")
-
-LIMIT_IDS = {"strategy_r16_gold_choch_30m", "strategy_r3_tsmom_h1_limit_v2"}
-MAX_HOLD_H = {"strategy_r16_gold_choch_30m": 48, "strategy_r3_tsmom_h1_limit_v2": 96,
-              "strategy_dark_venus_fixed_h1_v2": 16}
-FLAT_IDS = {"strategy_r15_noise_us100", "strategy_r15_noise_btcusd"}
-
-
-# ---------------------------------------------------------------- helpers
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
+GRACE_WINDOW_SEC: Dict[str, int] = {
+    "1M": 45,
+    "5M": 120,
+    "15M": 300,
+    "30M": 420,
+    "1H": 600,
+    "4H": 900,
+    "1D": 1800,
+}
 
 
-def _parse_utc(v: Any) -> Optional[datetime]:
-    try:
-        d = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
-        return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
-    except Exception:
-        return None
+class BrokerAdapter(Protocol):
+    """Minimal broker interface the ForexMind MT5 bridge adapter implements."""
+
+    def modify_sl(self, account_id: str, ticket: str, new_sl: float) -> bool: ...
+    def close_position(self, account_id: str, ticket: str, lots: Optional[float] = None, reason: str = "") -> bool: ...
+    def cancel_pending(self, account_id: str, ticket: str, reason: str = "") -> bool: ...
 
 
-def _equity() -> float:
-    try:
-        return float((bridge_get("/account", timeout=8) or {}).get("equity") or 0.0)
-    except Exception:
-        return 0.0
+@dataclass
+class Quote:
+    bid: float
+    ask: float
+
+    @property
+    def mid(self) -> float:
+        return 0.5 * (self.bid + self.ask)
 
 
-def effective_risk(base_risk: float, reduced: Optional[float], equity: float) -> float:
-    """OWNER DIRECTIVE 2026-12-30 (#5): base risk $25 while the Aqua balance
-    is below $5,000 (only ~$418 above the $4,500 floor); reduced size stays
-    $7.50. Returns to the guide's $30 automatically once equity >= $5,000."""
-    if reduced is not None and float(reduced) < float(base_risk):
-        return float(reduced)
-    if 0.0 < equity < 5000.0:
-        return 25.0
-    return float(base_risk)
+@dataclass
+class ManagedTrade:
+    signal_id: str
+    account_id: str
+    strategy_id: str
+    symbol: str
+    direction: str                     # "BUY" | "SELL"
+    order_type: str                    # "MARKET" | "LIMIT"
+    ticket: str
+    status: str                        # "PENDING" | "OPEN" | "CLOSED" | "CANCELLED"
+    entry_price: float
+    sl: float
+    initial_risk_px: float
+    lots_initial: float
+    lots_remaining: float
+    lot_step: float = 0.01
+    lot_min: float = 0.01
+    created_at_utc: str = ""
+    filled_at_utc: Optional[str] = None
+    # Limit order management
+    limit_expires_utc: Optional[str] = None
+    cancel_if_sl_touched: bool = False
+    # BE & Partials
+    be_trigger_r: Optional[float] = None
+    be_lock_r: float = 0.0
+    be_moved: bool = False
+    partial_tps: List[Dict[str, Any]] = field(default_factory=list)
+    # Time / EOD / Friday / Signal exits
+    flat_time_utc: Optional[str] = None
+    max_hold_hours: Optional[float] = None
+    max_hold_trading_days: Optional[int] = None
+    friday_flat_utc_hour: Optional[int] = None
+    rsi2_signal_exit: bool = False
+    min_hold_seconds: int = 0
+    # Audit
+    closed_reason: Optional[str] = None
+    closed_at_utc: Optional[str] = None
 
 
-def _lots_for(market: str, dist: float, risk_usd: float) -> Optional[float]:
-    """Floor-to-step lots so dollar risk <= risk_usd at distance dist."""
-    try:
-        i = bridge_get(f"/symbol_info?market={market}", timeout=8) or {}
-        tv, ts = float(i["trade_tick_value"]), float(i["trade_tick_size"])
-        step, vmin = float(i["volume_step"] or 0.01), float(i["volume_min"] or 0.01)
-        if dist <= 0 or tv <= 0 or ts <= 0:
-            return None
-        per_lot = dist / ts * tv
-        lots = risk_usd / per_lot
-        lots = float(int(lots / step) * step)
-        return lots if lots >= vmin - 1e-9 else None
-    except Exception:
-        return None
+def make_signal_id(account_id: str, strategy_id: str, symbol: str, candle_time: str) -> str:
+    raw = f"{account_id}|{strategy_id}|{symbol.upper()}|{candle_time}"
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+    return f"SIG-{account_id}-{digest}"
 
 
-def _split(volume: float, parts: List[float], step: float = 0.01) -> Optional[List[float]]:
-    """Split a position volume into partial-close sizes (step-rounded, each
-    >= step, sum <= volume). Returns None when the broker step can't express
-    the plan (guide: skip rather than mis-manage)."""
-    out, used = [], 0.0
-    for i, f in enumerate(parts):
-        if i == len(parts) - 1:                 # last leg takes the remainder
-            v = float(int(((volume - used) + 1e-9) / step) * step)
-        else:
-            v = float(int((volume * f + 1e-9) / step) * step)
-        if v < step - 1e-9:
-            return None
-        out.append(round(v, 2)); used += v
-    return out if used <= volume + 1e-9 else None
+def is_within_grace_window(
+    bar_close_utc: datetime, now_utc: datetime, timeframe: str
+) -> bool:
+    """True if now_utc is after bar_close_utc and within the timeframe's missed-signal grace window."""
+    delta = (now_utc - bar_close_utc).total_seconds()
+    limit = GRACE_WINDOW_SEC.get(timeframe.upper(), 300)
+    return -5.0 <= delta <= float(limit)
 
 
-def _notify(uid: str, kind: str, title: str, body: str, signal_id: str) -> None:
-    try:
-        notify(uid, kind, title, body, signal_id=signal_id)
-    except Exception:
-        pass
+def _round_down_step(val: float, step: float) -> float:
+    if step <= 0:
+        return val
+    steps = math.floor((val / step) + 1e-12)
+    decimals = max(0, -int(math.floor(math.log10(step)))) if step < 1 else 0
+    return round(steps * step, decimals)
 
 
-def _find_position(positions: List[dict], signal_id: str) -> Optional[dict]:
-    for p in positions:
-        if str(p.get("comment") or "") == str(signal_id):
-            return p
-    return None
+def _trading_days_between(start_utc: datetime, end_utc: datetime) -> int:
+    if end_utc <= start_utc:
+        return 0
+    d = start_utc.date()
+    end_d = end_utc.date()
+    count = 0
+    while d < end_d:
+        d = d + timedelta(days=1)
+        if d.weekday() < 5:
+            count += 1
+    return count
 
 
-# ---------------------------------------------------------------- main tick
-def managed_tick() -> None:
-    """Scheduler entry (every ~30s). Silent no-op when execution is off or
-    no managed book exists."""
-    try:
-        if exec_hard_off() or settings.execution_mode != "mt5_bridge":
-            return
-        uid = settings.owner_user_id
-        if user_mode(uid) != "vps":
-            return
-        store = get_store()
-        sigs = store.list("signals", filters={"userId": uid, "completed": False},
-                          limit=300) or []
-        managed = [s for s in sigs
-                   if s.get("strategy_id") in NEW_BOOK_IDS
-                   and s.get("execution_status") in (
-                       "PENDING_STAGED", "PENDING_PLACED", "FILLED_MANAGED",
-                       "OPEN_STAGED", "MANAGED_CLOSED")]
-        if not managed:
-            return
-        positions = list((bridge_get("/positions", timeout=8) or {}).get("positions") or [])
-        orders = list((bridge_get("/orders", timeout=8) or {}).get("orders") or [])
-        quotes: Dict[str, dict] = {}
-        for sig in managed:
+class TradeManager:
+    """Stateful, disk-persisted manager for all pending and open trades across accounts."""
+
+    def __init__(
+        self,
+        broker: BrokerAdapter,
+        state_path: str | Path,
+        alert_fn: Optional[Callable[[str, str], None]] = None,
+    ) -> None:
+        self.broker = broker
+        self.state_path = Path(state_path)
+        self.alert_fn = alert_fn
+        self.trades: Dict[str, ManagedTrade] = {}
+        self.seen_signal_ids: Dict[str, str] = {}
+        self.last_heartbeat_utc: Optional[str] = None
+        self._load()
+
+    def _alert(self, level: str, msg: str) -> None:
+        log.info("[%s] %s", level, msg)
+        if self.alert_fn is not None:
             try:
-                _handle(store, uid, sig, positions, orders, quotes)
-            except Exception as exc:      # one damaged row never starves the rest
-                log.warning("managed tick %s failed: %s", sig.get("signal_id"), exc)
-    except Exception:
-        pass
+                self.alert_fn(level, msg)
+            except Exception as exc:
+                log.warning("alert_fn failed: %s", exc)
 
+    def _save(self) -> None:
+        self.state_path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "last_heartbeat_utc": self.last_heartbeat_utc,
+            "seen_signal_ids": self.seen_signal_ids,
+            "trades": {k: asdict(v) for k, v in self.trades.items()},
+        }
+        tmp = self.state_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(payload, indent=2))
+        os.replace(tmp, self.state_path)
 
-def _handle(store, uid, sig, positions, orders, quotes) -> None:
-    sid = str(sig.get("strategy_id") or "")
-    st = sig.get("execution_status")
-    sig_id = str(sig.get("signal_id") or sig.get("id"))
-
-    # 1) Friday 20:00 UTC close-all (guide section 4) - idempotent via market state
-    now = _now()
-    if now.weekday() == 4 and now.hour >= 20:
-        _friday_flat(store, uid, sig, positions, orders)
-        return
-
-    if st == "PENDING_STAGED":
-        _place_pending(store, uid, sig)
-        return
-
-    if st == "PENDING_PLACED":
-        _maintain_pending(store, uid, sig, positions, orders, quotes)
-        return
-
-    if st == "OPEN_STAGED":
-        _open_staged_market(store, uid, sig)
-        return
-
-    if st == "FILLED_MANAGED":
-        _manage_open(store, uid, sig, positions, quotes)
-
-
-# ---------------------------------------------------------------- pendings
-def _place_pending(store, uid, sig) -> None:
-    sid = str(sig.get("strategy_id"))
-    sig_id = str(sig.get("signal_id") or sig.get("id"))
-    md = sig.get("metadata") or {}
-    lp = float(md.get("limit_price") or 0)
-    exp = _parse_utc(md.get("limit_expires_utc"))
-    market = str(sig.get("market"))
-    if lp <= 0 or exp is None or exp <= _now():
-        store.update("signals", sig["id"], {"execution_status": "SKIPPED_LIMIT_BAD_META"})
-        _notify(uid, "EXECUTION_SKIPPED", "Limit signal not placeable",
-                f"{sig.get('strategy_name')}: missing/expired limit metadata - dropped.",
-                sig_id)
-        return
-    eq = _equity()
-    risk = effective_risk(float(sig.get("risk_usd_at_signal") or 30.0),
-                          7.5 if sig.get("size_multiplier") and
-                          float(sig["size_multiplier"]) < 1.0 else None, eq)
-    dist = abs(lp - float(sig.get("sl") or 0))
-    lots = _lots_for(market, dist, risk)
-    if not lots:
-        store.update("signals", sig["id"], {"execution_status": "SKIPPED_MIN_LOT"})
-        _notify(uid, "EXECUTION_SKIPPED", "Order below broker minimum",
-                f"{sig.get('strategy_name')} {market}: $ {risk:,.2f} risk at SL "
-                f"distance {dist:,.5g} needs less than the minimum lot - skipped "
-                "(guide: skip, never mis-size).", sig_id)
-        return
-    res = bridge_post("/pending", {
-        "signal_id": sig_id, "symbol": market, "direction": sig.get("direction"),
-        "lots": lots, "limit_price": lp, "sl": float(sig.get("sl") or 0),
-        "tp": 0.0,                                    # manager does partials from the fill
-        "magic": int((store.list("trading_accounts",
-                                 filters={"userId": uid, "is_active": True},
-                                 limit=1) or [{}])[0].get("magic") or 20260914),
-    }, timeout=15)
-    if not (res or {}).get("ok"):
-        # stay STAGED - the next tick retries (transient broker state)
-        _log_skip(store, sig, f"pending placement failed: {res}")
-        return
-    store.update("signals", sig["id"], {
-        "execution_status": "PENDING_PLACED", "pending_ticket": res.get("ticket"),
-        "pending_placed_at": _now().isoformat(), "pending_lots": res.get("volume"),
-        "risk_usd_at_signal": round(risk, 2)})
-    _notify(uid, "ENTRY", "Limit order placed",
-            f"{sig.get('strategy_name')} {market} {sig.get('direction')} "
-            f"{res.get('volume')} @ {res.get('price'):,.5g} - cancels "
-            f"{exp.strftime('%H:%M UTC')} or on SL touch. Partials + BE are "
-            "managed.", sig_id)
-
-
-def _maintain_pending(store, uid, sig, positions, orders, quotes) -> None:
-    sid = str(sig.get("strategy_id"))
-    md = sig.get("metadata") or {}
-    now = _now()
-    sig_id = str(sig.get("signal_id") or sig.get("id"))
-    exp = _parse_utc(md.get("limit_expires_utc"))
-    ticket = sig.get("pending_ticket")
-    live = any(str(o.get("ticket")) == str(ticket) for o in orders)
-    pos = _find_position(positions, sig_id)
-
-    if pos is not None:                              # FILLED
-        _mark_filled(store, uid, sig, pos)
-        return
-    if not live:                                     # vanished without a fill
-        store.update("signals", sig["id"], {"execution_status": "SKIPPED_LIMIT_GONE"})
-        _notify(uid, "EXECUTION_SKIPPED", "Pending order gone",
-                f"{sig.get('strategy_name')}: pending {ticket} disappeared without "
-                "a fill (cancelled at the terminal?) - dropped.", sig_id)
-        return
-    if exp and now >= exp:
-        _cancel(store, sig, ticket, "SKIPPED_LIMIT_EXPIRED",
-                f"limit expired after {md.get('limit_expires_utc')} (guide section 4)")
-        return
-    # cancel-if-SL-touched-before-fill (guide section 4)
-    market = str(sig.get("market"))
-    q = quotes.get(market) or bridge_get(f"/quote?market={market}", timeout=8) or {}
-    quotes[market] = q
-    bid, ask = float(q.get("bid") or 0), float(q.get("ask") or 0)
-    sl = float(sig.get("sl") or 0)
-    if sl > 0 and bid > 0 and ask > 0:
-        touched = (bid <= sl) if sig.get("direction") == "BUY" else (ask >= sl)
-        if touched:
-            _cancel(store, sig, ticket, "SKIPPED_LIMIT_SL_TOUCHED",
-                    "SL was touched before the limit filled (guide section 4)")
+    def _load(self) -> None:
+        if not self.state_path.exists():
             return
+        data = json.loads(self.state_path.read_text())
+        self.last_heartbeat_utc = data.get("last_heartbeat_utc")
+        self.seen_signal_ids = dict(data.get("seen_signal_ids", {}))
+        self.trades = {
+            k: ManagedTrade(**v) for k, v in data.get("trades", {}).items()
+        }
 
+    # ---------------- IDEMPOTENCY & REGISTRATION ----------------
+    def is_duplicate_signal(self, signal_id: str) -> bool:
+        return signal_id in self.seen_signal_ids
 
-def _cancel(store, sig, ticket, status, why) -> None:
-    try:
-        bridge_post("/cancel_order", {"ticket": ticket}, timeout=15)
-    except Exception:
-        pass
-    uid = settings.owner_user_id
-    store.update("signals", sig["id"], {"execution_status": status,
-                                        "managed_note": why})
-    _notify(uid, "EXECUTION_SKIPPED", "Limit order cancelled",
-            f"{sig.get('strategy_name')} {sig.get('market')}: pending {ticket} "
-            f"cancelled - {why}.", str(sig.get("signal_id") or sig.get("id")))
+    def register_trade(self, trade: ManagedTrade) -> bool:
+        """Register a newly placed market or limit order. Returns False if duplicate signal_id."""
+        if trade.signal_id in self.seen_signal_ids:
+            log.info("Duplicate signal ignored: %s", trade.signal_id)
+            return False
+        self.seen_signal_ids[trade.signal_id] = trade.created_at_utc or datetime.now(timezone.utc).isoformat()
+        self.trades[trade.ticket] = trade
+        self._save()
+        self._alert(
+            "INFO",
+            f"Registered {trade.order_type} {trade.direction} {trade.symbol} ticket={trade.ticket} "
+            f"acct={trade.account_id} lots={trade.lots_remaining}",
+        )
+        return True
 
+    def on_order_filled(
+        self,
+        ticket: str,
+        fill_price: float,
+        filled_lots: float,
+        now_utc: datetime,
+    ) -> Optional[ManagedTrade]:
+        """Transition PENDING limit order to OPEN (supports partial fills)."""
+        t = self.trades.get(ticket)
+        if t is None:
+            return None
+        t.status = "OPEN"
+        t.entry_price = fill_price
+        t.lots_remaining = filled_lots
+        if t.filled_at_utc is None:
+            t.filled_at_utc = now_utc.isoformat()
+        self._save()
+        self._alert("INFO", f"Limit filled {t.symbol} ticket={ticket} @ {fill_price} lots={filled_lots}")
+        return t
 
-def _log_skip(store, sig, note) -> None:
-    try:
-        store.update("signals", sig["id"], {"managed_note": str(note)[:200]})
-    except Exception:
-        pass
+    # ---------------- RESTART RECONCILIATION ----------------
+    def reconcile_with_broker(
+        self,
+        broker_open_tickets: Dict[str, float],
+        broker_pending_tickets: Dict[str, float],
+        now_utc: datetime,
+    ) -> List[str]:
+        """Reconcile persisted disk state against live broker tickets after VPS restart."""
+        actions: List[str] = []
+        for ticket, t in list(self.trades.items()):
+            if t.status == "PENDING":
+                if ticket in broker_open_tickets:
+                    t.status = "OPEN"
+                    t.lots_remaining = broker_open_tickets[ticket]
+                    t.filled_at_utc = t.filled_at_utc or now_utc.isoformat()
+                    actions.append(f"promoted_pending_to_open:{ticket}")
+                elif ticket not in broker_pending_tickets:
+                    t.status = "CANCELLED"
+                    t.closed_reason = "missing_at_broker_on_restart"
+                    t.closed_at_utc = now_utc.isoformat()
+                    actions.append(f"marked_cancelled:{ticket}")
+            elif t.status == "OPEN":
+                if ticket in broker_open_tickets:
+                    t.lots_remaining = broker_open_tickets[ticket]
+                else:
+                    t.status = "CLOSED"
+                    t.closed_reason = "closed_by_broker_while_offline"
+                    t.closed_at_utc = now_utc.isoformat()
+                    actions.append(f"marked_closed:{ticket}")
+        self.last_heartbeat_utc = now_utc.isoformat()
+        self._save()
+        return actions
 
+    # ---------------- EMERGENCY FLATTEN ----------------
+    def emergency_flatten_account(self, account_id: str, reason: str, now_utc: datetime) -> List[str]:
+        """Immediately close ALL open positions and cancel ALL pending orders for an account."""
+        closed: List[str] = []
+        for ticket, t in list(self.trades.items()):
+            if t.account_id != account_id:
+                continue
+            if t.status == "OPEN":
+                if self.broker.close_position(account_id, ticket, lots=None, reason=reason):
+                    t.status = "CLOSED"
+                    t.lots_remaining = 0.0
+                    t.closed_reason = f"EMERGENCY:{reason}"
+                    t.closed_at_utc = now_utc.isoformat()
+                    closed.append(f"closed:{ticket}")
+            elif t.status == "PENDING":
+                if self.broker.cancel_pending(account_id, ticket, reason=reason):
+                    t.status = "CANCELLED"
+                    t.closed_reason = f"EMERGENCY:{reason}"
+                    t.closed_at_utc = now_utc.isoformat()
+                    closed.append(f"cancelled:{ticket}")
+        self._save()
+        self._alert("CRITICAL", f"EMERGENCY FLATTEN acct={account_id} reason={reason} actions={closed}")
+        return closed
 
-# ---------------------------------------------------------------- fills
-def _mark_filled(store, uid, sig, pos) -> None:
-    fill = float(pos.get("price_open") or 0)
-    sl = float(pos.get("sl") or 0)
-    r = abs(fill - sl)
-    direction = sig.get("direction")
-    sign = 1.0 if direction == "BUY" else -1.0
-    sid = str(sig.get("strategy_id"))
-    if sid == "strategy_r16_gold_choch_30m":
-        tps = [round(fill + sign * r, 5), round(fill + sign * 2 * r, 5),
-               round(fill + sign * 3 * r, 5)]
-    else:                                            # R3 TSMOM: 50% at 1R, rest 3R
-        tps = [round(fill + sign * r, 5), round(fill + sign * 3 * r, 5)]
-    store.update("signals", sig["id"], {
-        "execution_status": "FILLED_MANAGED", "mt5_ticket": pos.get("ticket"),
-        "mt5_open_price": fill, "mt5_volume": pos.get("volume"),
-        "filled_at": _now().isoformat(), "managed_tps": tps, "tp_hits": 0})
-    _notify(uid, "ENTRY", "Limit filled - managing trade",
-            f"{sig.get('strategy_name')} {sig.get('market')} filled {pos.get('volume')} "
-            f"@ {fill:,.5g}; TP plan {tps} (from the ACTUAL fill, guide section 4).",
-            str(sig.get("signal_id") or sig.get("id")))
+    # ---------------- CONTINUOUS MANAGEMENT LOOP ----------------
+    def step(
+        self,
+        now_utc: datetime,
+        quotes: Dict[str, Quote],
+        rsi2_exit_symbols: Optional[Dict[str, bool]] = None,
+    ) -> List[str]:
+        """Run one management tick (call every 5-15s). Returns list of actions executed."""
+        actions: List[str] = []
+        changed = False
+        rsi2_exit_symbols = rsi2_exit_symbols or {}
 
+        for ticket, t in list(self.trades.items()):
+            if t.status not in ("PENDING", "OPEN"):
+                continue
+            q = quotes.get(t.symbol.upper())
 
-# ---------------------------------------------------------------- staged opens
-def _open_staged_market(store, uid, sig) -> None:
-    """RSI2: MARKET BUY at the next daily open (00:00 UTC, guide section 4)."""
-    now = _now()
-    if not (now.hour == 0 and now.minute < 5):
-        return
-    eq = _equity()
-    risk = effective_risk(float(sig.get("risk_usd_at_signal") or 30.0),
-                          7.5 if sig.get("size_multiplier")
-                          and float(sig["size_multiplier"]) < 1.0 else None, eq)
-    market = str(sig.get("market"))
-    q = bridge_get(f"/quote?market={market}", timeout=8) or {}
-    ask = float(q.get("ask") or 0)
-    if ask <= 0:
-        return
-    # SL = fill - 3 x daily ATR14 (guide): ATR from the bridge D1 bars
-    atr = 0.0
-    try:
-        d = bridge_get(f"/rates?market={market}&tf=D1&count=20", timeout=10) or {}
-        bars = (d.get("bars") or [])[-15:]
-        trs = []
-        for a, b in zip(bars[:-1], bars[1:]):
-            tr = max(b["h"] - b["l"], abs(b["h"] - a["c"]), abs(b["l"] - a["c"]))
-            trs.append(tr)
-        atr = sum(trs) / len(trs) if trs else 0.0
-    except Exception:
-        pass
-    if atr <= 0:
-        _log_skip(store, sig, "no D1 ATR for RSI2 stop - retry next tick")
-        return
-    dist = 3.0 * atr
-    lots = _lots_for(market, dist, risk)
-    if not lots:
-        store.update("signals", sig["id"], {"execution_status": "SKIPPED_MIN_LOT"})
-        _notify(uid, "EXECUTION_SKIPPED", "Order below broker minimum",
-                f"{sig.get('strategy_name')} {market}: min lot exceeds $ {risk:,.2f} "
-                "risk - skipped.", str(sig.get("signal_id") or sig.get("id")))
-        return
-    res = bridge_post("/execute", {
-        "signal_id": str(sig.get("signal_id") or sig.get("id")), "symbol": market,
-        "direction": "BUY", "lots": lots, "sl": round(ask - dist, 5),
-        "tp": 0.0}, timeout=20)
-    if (res or {}).get("ok"):
-        store.update("signals", sig["id"], {
-            "execution_status": "FILLED_MANAGED", "mt5_ticket": res.get("ticket"),
-            "mt5_open_price": res.get("price"), "mt5_volume": res.get("volume"),
-            "filled_at": _now().isoformat(), "managed_tps": [],
-            "risk_usd_at_signal": round(risk, 2)})
-        _notify(uid, "ENTRY", "RSI2 daily entry filled",
-                f"{sig.get('strategy_name')} {market} BUY {res.get('volume')} @ "
-                f"{res.get('price'):,.5g}; SL 3xATR; exit on D1 close > SMA5 or "
-                "after 10 trading days.", str(sig.get("signal_id") or sig.get("id")))
-    else:
-        _log_skip(store, sig, f"RSI2 open failed: {res}")
+            # ---------- PENDING LIMIT MANAGEMENT ----------
+            if t.status == "PENDING":
+                if t.limit_expires_utc and now_utc >= datetime.fromisoformat(t.limit_expires_utc):
+                    if self.broker.cancel_pending(t.account_id, ticket, reason="limit_expired"):
+                        t.status = "CANCELLED"
+                        t.closed_reason = "limit_expired"
+                        t.closed_at_utc = now_utc.isoformat()
+                        actions.append(f"cancel_expired:{ticket}")
+                        changed = True
+                    continue
 
+                if t.cancel_if_sl_touched and q is not None:
+                    sl_touched = (t.direction == "BUY" and q.bid <= t.sl) or (
+                        t.direction == "SELL" and q.ask >= t.sl
+                    )
+                    if sl_touched:
+                        if self.broker.cancel_pending(t.account_id, ticket, reason="sl_touched_before_fill"):
+                            t.status = "CANCELLED"
+                            t.closed_reason = "sl_touched_before_fill"
+                            t.closed_at_utc = now_utc.isoformat()
+                            actions.append(f"cancel_sl_touched:{ticket}")
+                            changed = True
+                continue
 
-# ---------------------------------------------------------------- open positions
-def _manage_open(store, uid, sig, positions, quotes) -> None:
-    sid = str(sig.get("strategy_id"))
-    sig_id = str(sig.get("signal_id") or sig.get("id"))
-    pos = _find_position(positions, sig_id)
-    now = _now()
+            # ---------- OPEN POSITION MANAGEMENT ----------
+            filled_dt = datetime.fromisoformat(t.filled_at_utc) if t.filled_at_utc else now_utc
+            held_sec = (now_utc - filled_dt).total_seconds()
+            can_voluntary_close = held_sec >= t.min_hold_seconds
 
-    if pos is None:                                  # closed (TP/SL/manual)
-        store.update("signals", sig["id"], {"execution_status": "MANAGED_CLOSED",
-                                            "managed_note": "position no longer open"})
-        return
-    fill = sig.get("mt5_open_price") or pos.get("price_open")
-    volume = float(pos.get("volume") or 0)
-    pc = float(pos.get("price_current") or 0)
-    direction = sig.get("direction")
-    sign = 1.0 if direction == "BUY" else -1.0
+            # 1. EOD flat (e.g. 15:55 America/New_York or 16:00 UTC)
+            if t.flat_time_utc and now_utc >= datetime.fromisoformat(t.flat_time_utc):
+                if can_voluntary_close and self.broker.close_position(t.account_id, ticket, None, "eod_flat"):
+                    t.status = "CLOSED"
+                    t.lots_remaining = 0.0
+                    t.closed_reason = "eod_flat"
+                    t.closed_at_utc = now_utc.isoformat()
+                    actions.append(f"eod_flat:{ticket}")
+                    changed = True
+                continue
 
-    # R15: flat at 15:55 America/New_York (restart-safe: re-evaluated every tick)
-    if sid in FLAT_IDS:
-        flat = _parse_utc((sig.get("metadata") or {}).get("flat_time_utc"))
-        if flat is None:                             # fallback: today's 15:55 ET
-            from zoneinfo import ZoneInfo
-            et = now.astimezone(ZoneInfo("America/New_York"))
-            flat = et.replace(hour=15, minute=55, second=0, microsecond=0)
-        if now >= flat:
-            _close(store, uid, sig, pos, "R15 15:55 New York flat (guide section 4)")
-            return
+            # 2. Friday flat (e.g. Fri 20:00 UTC)
+            if t.friday_flat_utc_hour is not None and now_utc.weekday() == 4 and now_utc.hour >= t.friday_flat_utc_hour:
+                if can_voluntary_close and self.broker.close_position(t.account_id, ticket, None, "friday_flat"):
+                    t.status = "CLOSED"
+                    t.lots_remaining = 0.0
+                    t.closed_reason = "friday_flat"
+                    t.closed_at_utc = now_utc.isoformat()
+                    actions.append(f"friday_flat:{ticket}")
+                    changed = True
+                continue
 
-    # time exits
-    mh = MAX_HOLD_H.get(sid)
-    filled_at = _parse_utc(sig.get("filled_at"))
-    if mh and filled_at and now - filled_at >= timedelta(hours=mh):
-        _close(store, uid, sig, pos, f"{mh}h max hold reached (guide section 4)")
-        return
+            # 3. Max-hold hours (16h / 48h / 96h / 120h)
+            if t.max_hold_hours is not None and held_sec >= t.max_hold_hours * 3600.0:
+                if can_voluntary_close and self.broker.close_position(t.account_id, ticket, None, "max_hold_hours"):
+                    t.status = "CLOSED"
+                    t.lots_remaining = 0.0
+                    t.closed_reason = "max_hold_hours"
+                    t.closed_at_utc = now_utc.isoformat()
+                    actions.append(f"max_hold_hours:{ticket}")
+                    changed = True
+                continue
 
-    # RSI2: exit at the UTC daily close when close > SMA5, or after 10 trading days
-    if sid == "strategy_r3_rsi2_daily_v2":
-        try:
-            d = bridge_get(f"/rates?market={sig.get('market')}&tf=D1&count=8",
-                           timeout=10) or {}
-            closes = [float(b["c"]) for b in (d.get("bars") or [])][-6:]
-            if len(closes) == 6 and closes[-1] > sum(closes[:-1]) / 5.0:
-                _close(store, uid, sig, pos,
-                       "RSI2 exit: D1 close above SMA5 (guide section 4)")
-                return
-        except Exception:
-            pass
-        if filled_at:
-            days = 0
-            cur = filled_at.date()
-            while cur <= now.date():
-                if cur.weekday() < 5:
-                    days += 1
-                cur += timedelta(days=1)
-            if days >= 10:                           # entry day counts as 1
-                _close(store, uid, sig, pos,
-                       "RSI2 exit: 10 trading days elapsed (guide section 4)")
-                return
+            # 4. Max-hold trading days (R3-RSI2 = 10 trading days)
+            if t.max_hold_trading_days is not None and _trading_days_between(filled_dt, now_utc) >= t.max_hold_trading_days:
+                if can_voluntary_close and self.broker.close_position(t.account_id, ticket, None, "max_hold_days"):
+                    t.status = "CLOSED"
+                    t.lots_remaining = 0.0
+                    t.closed_reason = "max_hold_days"
+                    t.closed_at_utc = now_utc.isoformat()
+                    actions.append(f"max_hold_days:{ticket}")
+                    changed = True
+                continue
 
-    # partials + breakeven (limit strategies only - DV uses the broker TP)
-    tps = sig.get("managed_tps") or []
-    hits = int(sig.get("tp_hits") or 0)
-    if not tps or hits >= len(tps):
-        return
-    if pc <= 0:
-        return
-    tp = float(tps[hits])
-    touched = (pc >= tp) if direction == "BUY" else (pc <= tp)
-    if not touched:
-        return
-    if sid == "strategy_r16_gold_choch_30m":
-        parts = _split(volume, [1/3, 1/3, 1/3])
-        this_time = parts[0] if parts else None
-        final = hits == 2                            # third hit closes the rest
-    else:                                            # R3 TSMOM: 50% then rest
-        parts = _split(volume, [0.5, 0.5])
-        this_time = parts[0] if parts else None
-        final = hits == 1
-    if not this_time:
-        _log_skip(store, sig, "volume step cannot express the partial plan")
-        return
-    try:
-        if final:
-            res = bridge_post("/close", {"ticket": pos.get("ticket")}, timeout=15)
-        else:
-            res = bridge_post("/partial_close",
-                              {"ticket": pos.get("ticket"), "volume": this_time},
-                              timeout=15)
-            # breakeven right after the first partial (actual entry price)
-            if hits == 0:
-                try:
-                    bridge_post("/modify_sl",
-                                {"ticket": pos.get("ticket"), "sl": float(fill)},
-                                timeout=15)
-                except Exception:
-                    pass
-    except Exception as exc:
-        _log_skip(store, sig, f"partial close failed: {type(exc).__name__}")
-        return
-    if final:
-        store.update("signals", sig["id"], {
-            "execution_status": "MANAGED_CLOSED",
-            "managed_note": f"final TP{hits + 1} hit - position closed"})
-    store.update("signals", sig["id"], {"tp_hits": hits + 1})
-    _notify(uid, "ENTRY", f"TP{hits + 1} banked" + (" - BE set" if hits == 0 else ""),
-            f"{sig.get('strategy_name')} {sig.get('market')}: {'closed' if final else 'partial '}"
-            f"{this_time if not final else 'position'} @ TP{hits + 1} "
-            f"({tp:,.5g}).", sig_id)
+            # 5. RSI2 signal exit (D1 close > SMA5)
+            if t.rsi2_signal_exit and rsi2_exit_symbols.get(t.symbol.upper(), False):
+                if can_voluntary_close and self.broker.close_position(t.account_id, ticket, None, "rsi2_d1_sma5_exit"):
+                    t.status = "CLOSED"
+                    t.lots_remaining = 0.0
+                    t.closed_reason = "rsi2_d1_sma5_exit"
+                    t.closed_at_utc = now_utc.isoformat()
+                    actions.append(f"rsi2_signal_exit:{ticket}")
+                    changed = True
+                continue
 
+            if q is None or t.initial_risk_px <= 0:
+                continue
 
-def _close(store, uid, sig, pos, why) -> None:
-    try:
-        bridge_post("/close", {"ticket": pos.get("ticket")}, timeout=15)
-    except Exception:
-        pass
-    store.update("signals", sig["id"], {"execution_status": "MANAGED_CLOSED",
-                                        "managed_note": why})
-    _notify(uid, "ENTRY", "Managed close",
-            f"{sig.get('strategy_name')} {sig.get('market')}: position closed - "
-            f"{why}.", str(sig.get("signal_id") or sig.get("id")))
+            # Mark-to-market exit price for R calculation
+            exit_px = q.bid if t.direction == "BUY" else q.ask
+            sign = 1.0 if t.direction == "BUY" else -1.0
+            cur_r = sign * (exit_px - t.entry_price) / t.initial_risk_px
 
+            # 6. Partial TPs (e.g. R16 1/3-1/3-1/3 or R3-TSMOM 50% at 1R + BE)
+            for leg in t.partial_tps:
+                if leg.get("done"):
+                    continue
+                target_px = float(leg["price"])
+                hit = (t.direction == "BUY" and exit_px >= target_px) or (
+                    t.direction == "SELL" and exit_px <= target_px
+                )
+                if hit and can_voluntary_close:
+                    frac = float(leg["fraction"])
+                    close_lots = _round_down_step(t.lots_initial * frac, t.lot_step)
+                    close_lots = min(close_lots, t.lots_remaining)
+                    if close_lots >= t.lot_min:
+                        if self.broker.close_position(t.account_id, ticket, close_lots, f"partial_{leg.get('name', 'tp')}"):
+                            t.lots_remaining = round(t.lots_remaining - close_lots, 6)
+                            leg["done"] = True
+                            actions.append(f"partial:{ticket}:{leg.get('name', 'tp')}:{close_lots}")
+                            changed = True
+                            if leg.get("move_be") and not t.be_moved:
+                                new_sl = t.entry_price + sign * float(leg.get("be_lock_r", 0.0)) * t.initial_risk_px
+                                if self.broker.modify_sl(t.account_id, ticket, new_sl):
+                                    t.sl = new_sl
+                                    t.be_moved = True
+                                    actions.append(f"be_after_partial:{ticket}:{new_sl:.5f}")
+                            if t.lots_remaining < t.lot_min:
+                                t.status = "CLOSED"
+                                t.closed_reason = "all_partials_filled"
+                                t.closed_at_utc = now_utc.isoformat()
 
-def _friday_flat(store, uid, sig, positions, orders) -> None:
-    """Friday 20:00 UTC: close every NEW BOOK position and cancel its pendings
-    (guide section 4). Idempotent: acts only while something is still open."""
-    sid = str(sig.get("strategy_id"))
-    sig_id = str(sig.get("signal_id") or sig.get("id"))
-    acted = False
-    if sig.get("execution_status") == "PENDING_PLACED":
-        t = sig.get("pending_ticket")
-        if any(str(o.get("ticket")) == str(t) for o in orders):
-            try:
-                bridge_post("/cancel_order", {"ticket": t}, timeout=15)
-                acted = True
-            except Exception:
-                pass
-        store.update("signals", sig["id"], {"execution_status": "SKIPPED_LIMIT_EXPIRED",
-                                            "managed_note": "Friday 20:00 UTC cutoff"})
-        acted = True
-    pos = _find_position(positions, sig_id)
-    if pos is not None:
-        _close(store, uid, sig, pos, "Friday 20:00 UTC close (guide section 4)")
-        acted = True
-    if acted:
-        _notify(uid, "ENTRY", "Friday flat executed",
-                f"{sig.get('strategy_name')}: Friday 20:00 UTC close-all rule "
-                "applied - no new entries until the next eligible session.",
-                sig_id)
+            # 7. Breakeven / Profit-lock move (e.g. US100 A+ Morning: +0.75R -> +0.15R)
+            if t.status == "OPEN" and t.be_trigger_r is not None and not t.be_moved and cur_r >= t.be_trigger_r:
+                new_sl = t.entry_price + sign * t.be_lock_r * t.initial_risk_px
+                better = (t.direction == "BUY" and new_sl > t.sl) or (t.direction == "SELL" and new_sl < t.sl)
+                if better and self.broker.modify_sl(t.account_id, ticket, new_sl):
+                    t.sl = new_sl
+                    t.be_moved = True
+                    actions.append(f"be_move:{ticket}:{new_sl:.5f}")
+                    changed = True
+
+        self.last_heartbeat_utc = now_utc.isoformat()
+        if changed or not self.state_path.exists():
+            self._save()
+        return actions

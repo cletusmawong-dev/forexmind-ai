@@ -46,96 +46,13 @@ GOLD_LOCK_GROUP = "gold_xau"
 #   The open-risk gate (section 4.3) lives in execution/mt5.py and applies to
 #   every registered strategy; it is always on, both presets, both phases.
 STRATEGY_RISK_RULES: Dict[str, Dict[str, Any]] = {
-    "strategy_gold_compression_bo_trail_5m": {
-        "risk_usd": 87.5, "risk_weight": 1.0,
-        "boost_after_profit_usd": 120.0, "boost_mult": 1.5,
-        "daily_max_losses": 2,
-        "max_spread_usd": 0.50,
-        "scan_bars": 30000,   # 5M feed: D1 SMA200 needs ~30k 5M bars (guide section 2)
-    },
-    "strategy_gold_asia_range_bo": {
-        "risk_usd": 87.5, "risk_weight": 1.0,
-        "boost_after_profit_usd": 120.0, "boost_mult": 1.5,
-        "daily_max_losses": 2,
-        "max_spread_usd": 0.50,
-        "scan_bars": 12000,   # D1 SMA200 regime (guide section 2)
-    },
-    "strategy_gold_ny_trendday_orb_trail": {
-        "risk_usd": 87.5, "risk_weight": 1.0,
-        "boost_after_profit_usd": 120.0, "boost_mult": 1.5,
-        "daily_max_losses": 2,
-        "max_spread_usd": 0.50,
-        "scan_bars": 12000,
-    },
-    "strategy_gold_box_bo": {
-        "risk_usd": 87.5, "risk_weight": 1.0,
-        "boost_after_profit_usd": 120.0, "boost_mult": 1.5,
-        "daily_max_losses": 2,
-        "max_spread_usd": 0.50,
-        "scan_bars": 12000,
-    },
-    "strategy_usdjpy_prior_week_bo": {
-        "risk_usd": 87.5, "risk_weight": 1.0,
-        "boost_after_profit_usd": 120.0, "boost_mult": 1.5,
-        "daily_max_losses": 2,
-        "max_spread_usd": 0.030,
-        "scan_bars": 12000,
-    },
-    "strategy_fx_eod_trend_fade": {
-        "risk_usd": 87.5, "risk_weight": 0.5,   # HALF book risk (guide section 3.6)
-        "boost_after_profit_usd": 120.0, "boost_mult": 1.5,
-        "daily_max_losses": 2,
-        "max_spread_usd_by_market": {          # guide section 3.6 spread guards
-            "EURUSD": 0.00024, "GBPUSD": 0.00030, "USDJPY": 0.030},
-        "scan_bars": 12000,
-    },
-    "strategy_usdjpy_london_trend_cont": {
-        "risk_usd": 87.5, "risk_weight": 0.5,   # HALF book risk (guide section 3.7)
-        "boost_after_profit_usd": 120.0, "boost_mult": 1.5,
-        "daily_max_losses": 2,
-        "max_spread_usd": 0.030,
-        "scan_bars": 4000,    # D1 ATR14 only (guide section 3.7)
-    },
-
-    # ---- NEW BOOK v2 (owner IMPLEMENTATION_GUIDE-2.md 2026-12-28) ----
-    # risk_usd_by_market/reduced feed equity_sizing_v2 via the sizing hook;
-    # session windows live inside the modules (locked-backtest parity).
-    "strategy_r16_gold_choch_30m": {
-        "max_spread_usd": 0.60, "scan_bars": 20000, "risk_usd": 30,
-        "strategy_group": "combined",
-        "risk_usd_by_market": {"XAUUSD": 30.0},
-        "reduced_risk_usd_by_market": {"XAUUSD": 30.0},
-    },
-    "strategy_r15_noise_us100": {
-        "max_spread_usd": 3.0, "scan_bars": 45000, "risk_usd": 30,
-        "strategy_group": "combined",
-        "risk_usd_by_market": {"US100": 30.0},
-        "reduced_risk_usd_by_market": {"US100": 30.0},
-    },
-    "strategy_r15_noise_btcusd": {
-        "max_spread_usd": 100.0, "scan_bars": 45000, "risk_usd": 30,
-        "strategy_group": "combined",
-        "risk_usd_by_market": {"BTCUSD": 30.0},
-        "reduced_risk_usd_by_market": {"BTCUSD": 30.0},
-    },
-    "strategy_r3_tsmom_h1_limit_v2": {
-        "max_spread_usd": {"XAUUSD": 0.60, "US100": 3.0, "BTCUSD": 100.0},
-        "scan_bars": 6000, "risk_usd": 30, "strategy_group": "r3_v2",
-        "risk_usd_by_market": {"XAUUSD": 30.0, "US100": 30.0, "BTCUSD": 30.0},
-        "reduced_risk_usd_by_market": {"XAUUSD": 7.5, "US100": 7.5, "BTCUSD": 7.5},
-    },
-    "strategy_r3_rsi2_daily_v2": {
-        "max_spread_usd": {"XAUUSD": 0.60, "US100": 3.0, "BTCUSD": 100.0},
-        "scan_bars": 600, "risk_usd": 30, "strategy_group": "r3_v2",
-        "risk_usd_by_market": {"XAUUSD": 30.0, "US100": 30.0, "BTCUSD": 30.0},
-        "reduced_risk_usd_by_market": {"XAUUSD": 7.5, "US100": 7.5, "BTCUSD": 7.5},
-    },
-    "strategy_dark_venus_fixed_h1_v2": {
-        "max_spread_usd": {"XAUUSD": 0.60, "US100": 3.0, "BTCUSD": 100.0},
-        "scan_bars": 4000, "risk_usd": 30, "strategy_group": "dark_venus_v2",
-        "risk_usd_by_market": {"XAUUSD": 30.0, "US100": 30.0, "BTCUSD": 30.0},
-        "reduced_risk_usd_by_market": {"XAUUSD": 7.5, "US100": 7.5, "BTCUSD": 7.5},
-    },
+    # OWNER WIPE 5 (2026-12-30) + LILFISH + PROP PACKAGE (2026-12-31):
+    # every wiped book is gone and the registered strategies are ALL package
+    # strategies whose sizing is owned PER-ACCOUNT by the risk engines
+    # (LilfishRiskEngine / PropPassRiskEngine, config/account_profiles.yaml).
+    # Their rows live in PACKAGE_STRATEGY_RULES below (spread caps, scan
+    # bars, account mapping) - NO legacy dollar-risk rows anywhere: sizing
+    # never flows through the legacy percent path for a package strategy.
 }
 
 
@@ -157,8 +74,17 @@ SERVER_TZ_IDS = frozenset({
 
 
 def rules_for(strategy_id) -> Dict[str, Any]:
-    """Account-level rule set for a strategy (empty = standard path)."""
-    return dict(STRATEGY_RISK_RULES.get(strategy_id or "", {}) or {})
+    """Account-level rule set for a strategy (empty = standard path).
+
+    The Lilfish+Prop package rows (PACKAGE_STRATEGY_RULES, 2026-12-31) are
+    the fallback source so the shared plumbing (scan_bars deep history,
+    spread pre-gates) sees the 9 package strategies without polluting the
+    legacy dollar-risk rows - sizing for those ids is owned by the risk
+    engines, never by these rows."""
+    row = STRATEGY_RISK_RULES.get(strategy_id or "", {}) or {}
+    if not row:
+        row = dict(PACKAGE_STRATEGY_RULES.get(strategy_id or "", {}) or {})
+    return dict(row)
 
 
 def ids_for_group(group: str) -> List[str]:
@@ -214,3 +140,155 @@ PORTFOLIO_RULES: Dict[str, Any] = {
     "dark_venus_daily_stop_r": -3.0,
     "simultaneous_priority": ["combined", "r3_v2", "dark_venus_v2"],
 }
+
+
+# ---------------------------------------------------------------------------
+# LILFISH + PROP PACKAGE (owner package 2026-12-31, strategy_rules_snippet).
+# Rule rows in the PACKAGE's own shape (spread caps in instrument price units
+# - Gold 0.60 verified against the live Aqua spread 0.53; US100 3.0 vs 2.27
+# measured; BTCUSD 100 vs 67 measured). Sizing and portfolio caps are owned
+# PER-ACCOUNT by LilfishRiskEngine / PropPassRiskEngine
+# (config/account_profiles.yaml) - the rows below carry the pre-gates the
+# shared plumbing reads (scan_bars for deep-history scans, spread caps,
+# account mapping). Account-level rules supersede STRATEGY_RISK_RULES/legacy
+# percent sizing for every id in PACKAGE_STRATEGY_RULES.
+# ---------------------------------------------------------------------------
+PACKAGE_STRATEGY_RULES: Dict[str, Dict[str, Any]] = {
+    # ---------------- ACCOUNT 1: LILFISH ----------------
+    "strategy_us100_aplus_morning_k17": {
+        "account_profiles": ["LILFISH", "PROP_PASS_FUNDED"],
+        "markets": ["US100"],
+        "timeframe": "5M",
+        "session_window_et": ("09:45", "12:00"),
+        "max_spread_usd": 3.0,
+        "scan_bars": 2500,
+        "order_type": "MARKET",
+        "be_trigger_r": 0.75,
+        "be_lock_r": 0.15,
+        "eod_flat_et": "15:55",
+        "server_timezone_convert_to": "UTC",
+        "notes": "US100 cash CFD only (never QQQ); BE +0.75R->+0.15R; flat 15:55 America/New_York; max 1/day",
+    },
+    "strategy_s2b_xau_usdjpy_h1_1to2": {
+        "account_profiles": ["LILFISH", "PROP_PASS_FUNDED"],
+        "markets": ["XAUUSD", "USDJPY"],
+        "timeframe": "1H",
+        "session_window_utc": ("06:00", "18:00"),
+        "max_spread_usd": {"XAUUSD": 0.60, "USDJPY": 0.030},
+        "scan_bars": 1200,
+        "order_type": "LIMIT",
+        "limit_expiry_hours": 6,
+        "cancel_if_sl_touched": False,
+        "be_trigger_r": None,
+        "max_hold_hours": 120,
+        "server_timezone_convert_to": "UTC",
+        "notes": "Pullback limit 0.50*ATR14 (6h expiry); SL 2.50*ATR14; pure fixed 2.0R TP; no BE; 120h max hold",
+    },
+
+    # ---------------- ACCOUNT 2: PROP_PASS (BLUE GUARDIAN 5-MARKET) ----------------
+    "strategy_r16_gold_choch_30m": {
+        "account_profiles": ["PROP_PASS", "PROP_PASS_AQUA"],
+        "markets": ["XAUUSD"],
+        "timeframe": "30M",
+        "session_window_utc": ("07:00", "17:30"),
+        "max_spread_usd": 0.60,
+        "scan_bars": 20000,
+        "order_type": "LIMIT",
+        "limit_expiry_hours": 3,
+        "cancel_if_sl_touched": True,
+        "partials": "1/3-1/3-1/3 + BE after TP1",
+        "max_hold_hours": 48,
+        "friday_flat_utc_hour": 20,
+        "server_timezone_convert_to": "UTC",
+    },
+    "strategy_r15_noise_us100": {
+        "account_profiles": ["PROP_PASS", "PROP_PASS_AQUA"],
+        "markets": ["US100"],
+        "timeframe": "1M",
+        "session_window_et": ("10:00", "15:01"),
+        "max_spread_usd": 3.0,
+        "scan_bars": 45000,
+        "order_type": "MARKET",
+        "eod_flat_et": "15:55",
+        "server_timezone_convert_to": "UTC",
+    },
+    "strategy_r15_noise_btcusd": {
+        "account_profiles": ["PROP_PASS", "PROP_PASS_AQUA"],
+        "markets": ["BTCUSD"],
+        "timeframe": "1M",
+        "session_window_et": ("10:00", "15:01"),
+        "max_spread_usd": 100.0,
+        "scan_bars": 45000,
+        "order_type": "MARKET",
+        "eod_flat_et": "15:55",
+        "server_timezone_convert_to": "UTC",
+    },
+    "strategy_r3_tsmom_h1_limit_v2": {
+        "account_profiles": ["PROP_PASS", "PROP_PASS_AQUA"],
+        "markets": ["XAUUSD", "US100", "BTCUSD"],
+        "timeframe": "1H",
+        "session_window_utc": None,
+        "max_spread_usd": {"XAUUSD": 0.60, "US100": 3.0, "BTCUSD": 100.0},
+        "scan_bars": 6000,
+        "order_type": "LIMIT",
+        "limit_expiry_hours": 6,
+        "cancel_if_sl_touched": True,
+        "partials": "50% at 1R + BE, rest at 3R",
+        "max_hold_hours": 96,
+        "friday_flat_utc_hour": 20,
+        "server_timezone_convert_to": "UTC",
+    },
+    "strategy_r3_rsi2_daily_v2": {
+        "account_profiles": ["PROP_PASS", "PROP_PASS_AQUA"],
+        "markets": ["XAUUSD", "US100", "BTCUSD"],
+        "timeframe": "1D",
+        "session_window_utc": None,
+        "max_spread_usd": {"XAUUSD": 0.60, "US100": 3.0, "BTCUSD": 100.0},
+        "scan_bars": 600,
+        "order_type": "MARKET",
+        "rsi2_signal_exit": True,
+        "max_hold_trading_days": 10,
+        "server_timezone_convert_to": "UTC",
+    },
+    "strategy_dark_venus_fixed_h1_v2": {
+        "account_profiles": ["PROP_PASS", "PROP_PASS_AQUA"],
+        "markets": ["XAUUSD", "US100", "BTCUSD", "USDJPY"],
+        "timeframe": "1H",
+        "session_window_utc": ("00:00", "21:00"),
+        "friday_last_entry_utc": "18:00",
+        "max_spread_usd": {"XAUUSD": 0.60, "US100": 3.0, "BTCUSD": 100.0, "USDJPY": 0.030},
+        "scan_bars": 4000,
+        "order_type": "MARKET",
+        "max_hold_hours": 16,
+        "friday_flat_utc_hour": 20,
+        "server_timezone_convert_to": "UTC",
+    },
+    "strategy_asian_bo_eurusd_bg2": {
+        "account_profiles": ["PROP_PASS", "PROP_PASS_AQUA"],
+        "markets": ["EURUSD"],
+        "timeframe": "15M",
+        "session_window_utc": ("07:00", "11:45"),
+        "max_spread_usd": 0.00030,
+        "scan_bars": 2500,
+        "order_type": "MARKET",
+        "eod_flat_utc": "16:00",
+        "server_timezone_convert_to": "UTC",
+    },
+}
+
+LILFISH_STRATEGY_IDS = frozenset({
+    "strategy_us100_aplus_morning_k17", "strategy_s2b_xau_usdjpy_h1_1to2"})
+PROP_PASS_STRATEGY_IDS = frozenset({
+    "strategy_r16_gold_choch_30m", "strategy_r15_noise_us100",
+    "strategy_r15_noise_btcusd", "strategy_r3_tsmom_h1_limit_v2",
+    "strategy_r3_rsi2_daily_v2", "strategy_dark_venus_fixed_h1_v2",
+    "strategy_asian_bo_eurusd_bg2"})
+
+
+def package_rule(strategy_id: str) -> Dict[str, Any]:
+    """Package rule row for a strategy id (empty dict when not a package id)."""
+    return dict(PACKAGE_STRATEGY_RULES.get(strategy_id or "", {}) or {})
+
+
+def is_package_strategy(strategy_id: str) -> bool:
+    return strategy_id in PACKAGE_STRATEGY_RULES

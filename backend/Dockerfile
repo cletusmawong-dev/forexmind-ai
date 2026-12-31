@@ -9,6 +9,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
 COPY data ./data
+COPY config ./config
 
 # Safe cloud defaults (2026-12-06): live candles, signals only, kill switch
 # on. Execution needs EXECUTION_MODE=mt5_bridge + EXECUTION_KILL_SWITCH=false

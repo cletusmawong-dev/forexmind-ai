@@ -98,28 +98,29 @@ def test_rule_rows():
     snippet = load_snippet("strategy_rules_snippet")
     if snippet is None:
         pytest.skip("Rule snippet is supplied separately; backend integration checks its own rule table.")
-    rows = snippet["STRATEGY_RULES_NEW"]
-    assert set(rows) == EXPECTED
+    rows = snippet["STRATEGY_RULES"]
+    # LILFISH + PROP package (2026-12-31): the snippet covers ALL NINE
+    # strategies (2 Lilfish + 7 prop); sizing is owned per-account by the
+    # risk engines, so rows carry spread caps + account mapping - never a
+    # legacy risk_usd figure.
+    assert EXPECTED <= set(rows)
+    assert len(rows) == 9
     for spec in SPECS:
         _, S, _, _ = sample(spec)
         row = rows[S.id]
         assert row["markets"] == S.markets
         assert [row["timeframe"]] == S.timeframes
         assert row["scan_bars"] >= S.min_bars
-        for m in S.markets:
-            assert row["risk_usd_by_market"][m] == 30
-            assert row["reduced_risk_usd_by_market"][m] == (30 if S.version == "1.0" else 7.5)
-    pf = snippet["PORTFOLIO_RULES"]
-    assert pf["max_open_risk_usd"] <= 100
-    assert pf["max_open_trades"] == 2
-    assert pf["max_per_symbol"] == 1
+        assert row.get("max_spread_usd") is not None
+        assert row.get("account_profiles"), S.id
+        assert "risk_usd" not in row and "risk_usd_by_market" not in row
 
 
 @pytest.mark.parametrize("spec", SPECS, ids=[s[0] for s in SPECS])
 def test_strategy_contract_and_candidates(spec):
     module, S, df, cs = sample(spec)
     assert S.id == spec[2]
-    assert set(S.markets) <= {"XAUUSD", "US100", "BTCUSD"}
+    assert set(S.markets) <= {"XAUUSD", "US100", "BTCUSD", "USDJPY"}
     for name in ["id", "name", "short_name", "description", "version", "markets", "timeframes",
                  "min_bars", "base_params", "experiment_variables"]:
         assert hasattr(S, name)

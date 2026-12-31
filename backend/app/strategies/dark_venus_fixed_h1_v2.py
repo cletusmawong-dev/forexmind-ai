@@ -65,7 +65,7 @@ class DarkVenusFixedV2(BaseStrategy):
         "TRADE MANAGER MUST apply the 16 h and Friday 20:00 UTC exits."
     )
     version = "1.0"
-    markets = ["XAUUSD", "US100", "BTCUSD"]
+    markets = ["XAUUSD", "US100", "BTCUSD", "USDJPY"]
     timeframes = ["1H"]
     min_bars = 800   # BB-width median 100 + daily SMA20 warmup
 

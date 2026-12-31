@@ -157,15 +157,21 @@ def test_rule_sets_and_shared_counter():
     assert rules_for("strategy_gold_ny_orb") == {}
     assert ids_for_group("gold_ny") == []
     assert rules_for("strategy_mrms_scalper") == {}     # others untouched
-    # the book's gold entries carry the Balanced numbers (guide section 4.2)
+    # LILFISH + PROP PACKAGE (2026-12-31): every registered strategy is a
+    # package strategy - sizing is owned PER-ACCOUNT by the risk engines
+    # (LilfishRiskEngine / PropPassRiskEngine), so the rows carry spread
+    # caps + account mapping, NEVER a legacy risk_usd dollar figure.
     from app.strategies import OWNER_STRATEGY_IDS
-    from app.risk.strategy_rules import NEW_BOOK_IDS
+    from app.risk.strategy_rules import (PACKAGE_STRATEGY_RULES,
+                                         PROP_PASS_STRATEGY_IDS)
+    assert OWNER_STRATEGY_IDS == (PROP_PASS_STRATEGY_IDS | frozenset({
+        "strategy_us100_aplus_morning_k17", "strategy_s2b_xau_usdjpy_h1_1to2"}))
     for sid in OWNER_STRATEGY_IDS:
         r = rules_for(sid)
-        if sid in NEW_BOOK_IDS:   # NEW BOOK v2 (guide-2 section 3)
-            assert r["risk_usd"] == 30, sid
-        else:
-            assert r["risk_usd"] == 87.5 and r["daily_max_losses"] == 2, sid
+        assert sid in PACKAGE_STRATEGY_RULES, sid
+        assert "risk_usd" not in r, f"{sid}: engine-owned sizing, no legacy row"
+        assert r.get("max_spread_usd") is not None, sid
+        assert r.get("account_profiles"), sid
 
 
 def test_halving_math():
@@ -176,6 +182,10 @@ def test_halving_math():
 
 def test_entry_gates(monkeypatch, tmp_path):
     import os
+    import pytest as _pt
+    if not rules_for("strategy_gold_asia_range_bo"):
+        _pt.skip("FINAL BOOK rows removed with owner wipe 2026-12-30 - "
+                 "the package path owns these gates now (see test_risk_engines)")
     os.environ.setdefault("FXM_DATA_DIR", str(tmp_path))
     from app.db.store import LocalStore
     from app.execution import mt5 as X

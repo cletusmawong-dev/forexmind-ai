@@ -20,3 +20,45 @@ Execution policy (user decision, 2026-09-14):
 Real W/L: once the bridge is live, trade results are confirmed from actual
 MT5 deal history (fills, spread, swap) instead of simulated candle tracking.
 """
+
+# ---------------------------------------------------------------------------
+# Lilfish + Prop package (owner 2026-12-31): persistent multi-account trade
+# manager + launch self-check. The package's startup_self_check imports its
+# siblings via top-level "risk.*" package paths, so make backend/app itself
+# importable as a top-level root BEFORE importing it (no-ops when the app is
+# launched with backend/app already on sys.path).
+# ---------------------------------------------------------------------------
+import os as _os
+import sys as _sys
+
+_APP_ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+if _APP_ROOT not in _sys.path:
+    _sys.path.insert(0, _APP_ROOT)
+
+from .startup_self_check import (  # noqa: E402,F401
+    CheckItem,
+    SelfCheckReport,
+    run_startup_self_check,
+)
+from .trade_manager import (  # noqa: E402,F401
+    GRACE_WINDOW_SEC,
+    BrokerAdapter,
+    ManagedTrade,
+    Quote,
+    TradeManager,
+    is_within_grace_window,
+    make_signal_id,
+)
+
+__all__ = [
+    "CheckItem",
+    "SelfCheckReport",
+    "run_startup_self_check",
+    "GRACE_WINDOW_SEC",
+    "BrokerAdapter",
+    "ManagedTrade",
+    "Quote",
+    "TradeManager",
+    "is_within_grace_window",
+    "make_signal_id",
+]

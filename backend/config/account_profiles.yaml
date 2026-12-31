@@ -1,0 +1,200 @@
+# ForexMind AI — Account Profile Configuration
+# Use LILFISH together with one or more prop accounts; each prop account selects its own firm.
+# LILFISH         -> Cletus's existing Aqua Funded $5K 2 Step Pro live account (trailing floor)
+# PROP_PASS       -> Blue Guardian $5K Standard 2-Step Challenge
+# PROP_PASS_AQUA  -> Aqua Funded $5K 2 Step Pro Challenge (current published rules)
+# Each enabled account needs its own broker login and its own state files.
+# Firm profiles: blue_guardian (keep as is for Blue Guardian), aqua_2step_pro (Aqua 2 Step Pro).
+# ForexMind as described runs two accounts simultaneously. If so, enable LILFISH plus ONE prop
+# account (set the other prop account to enabled: false), or enable the two accounts you want.
+
+version: "3.0"
+state_dir: "/var/lib/forexmind/state"   # Must be persistent across Docker/VPS restarts
+
+broker_symbol_map:
+  # Canonical ForexMind symbol -> MT5 broker symbol aliases (NEVER map US100 to QQQ!)
+  US100:  ["NAS100", "USTEC", "US100.cash", "US100"]
+  XAUUSD: ["XAUUSD", "GOLD", "XAUUSD.cash"]
+  USDJPY: ["USDJPY", "USDJPY.raw"]
+  EURUSD: ["EURUSD", "EURUSD.raw"]
+  BTCUSD: ["BTCUSD", "BTCUSD.cash"]
+
+spread_caps_price_units:
+  XAUUSD: 0.60      # Verified against Aqua live spread (0.53 measured)
+  US100:  3.00      # Verified against Aqua live spread (2.27 measured)
+  BTCUSD: 100.00    # Verified against Aqua live spread (67 measured)
+  USDJPY: 0.030     # 3.0 pips
+  EURUSD: 0.00030   # 3.0 pips
+
+accounts:
+  LILFISH:
+    enabled: true
+    execution_mode: "record_only"       # STEP 6: start record_only until run_startup_self_check() is 0-error, then owner flips to "live"
+    firm: "aqua_2step_pro"
+    broker: "AquaFunded"
+    account_type: "funded_5k"
+    starting_balance_usd: 5000.0
+    strategy_ids:
+      - "strategy_us100_aplus_morning_k17"   # US100 5M, 09:45-12:00 NY, BE +0.75R->+0.15R, flat 15:55 NY
+      - "strategy_s2b_xau_usdjpy_h1_1to2"    # XAUUSD + USDJPY 1H, pullback limit 0.5*ATR (6h exp), 1:2 pure
+    markets: ["US100", "XAUUSD", "USDJPY"]
+    risk_engine: "LilfishRiskEngine"
+    risk_config:
+      starting_balance: 5000.0
+      drawdown_type: "trailing_eod"
+      static_floor_usd: 4500.0               # Initial minimum floor; the actual floor trails upward
+      trailing_max_loss_usd: 500.0           # At 00:00 UTC: max(previous floor, max(balance, equity) - 500)
+      # Before first launch, enter the current maximum-loss floor shown on the Aqua dashboard,
+      # e.g. 4527.0. If null, first launch uses max(4500, max(balance, equity) - 500).
+      # Saved state survives restarts. A changed seed can only raise the saved floor.
+      current_floor_usd: null
+      broker_daily_loss_usd: 250.0           # Aqua 5% daily loss limit
+      daily_stop_usd: -150.0                 # Stop new trades at -$150 day P/L ($100 buffer)
+      floating_cap_usd: 100.0                # Aqua 2% open-loss rule ($100 fixed on $5K start)
+      open_risk_cap_usd: 90.0                # Max sum of risk-to-stop across open + pending + new
+      floating_block_usd: 90.0               # Block new orders if live float loss >= $90
+      floating_flatten_usd: 95.0             # Emergency flatten ALL if live float loss >= $95
+      max_per_symbol: 1
+      max_trades_per_symbol_per_day: 1
+      # Sizing by cushion = current equity - current trailing floor:
+      cushion_mid_usd: 300.0
+      cushion_high_usd: 500.0
+      tier_low_risk_usd: 15.0                # cushion < $300
+      tier_low_max_open: 3
+      tier_mid_risk_usd: 30.0                # $300 <= cushion < $500
+      tier_mid_max_open: 3
+      tier_high_risk_usd: 40.0               # cushion >= $500
+      tier_high_max_open: 2
+      floor_flatten_buffer_usd: 10.0         # Flatten all if equity <= trailing floor + $10
+      # Daily reset timezone (Aqua Funded resets at 00:00 UTC)
+      daily_reset_tz: "UTC"
+      daily_reset_hour: 0
+      daily_reset_minute: 0
+      min_hold_seconds: 0
+      max_min_lot_overshoot_pct: 0.20
+    risk_state_file: "/var/lib/forexmind/state/risk_lilfish.json"
+    trade_manager_state_file: "/var/lib/forexmind/state/tm_lilfish.json"
+
+  PROP_PASS:
+    enabled: true
+    execution_mode: "record_only"
+    firm: "blue_guardian"
+    broker: "BlueGuardian"
+    account_type: "standard_2step_5k"
+    starting_balance_usd: 5000.0
+    initial_stage: "phase1"
+    challenge_strategy_ids:
+      - "strategy_r16_gold_choch_30m"
+      - "strategy_r15_noise_us100"
+      - "strategy_r15_noise_btcusd"
+      - "strategy_r3_tsmom_h1_limit_v2"
+      - "strategy_r3_rsi2_daily_v2"
+      - "strategy_dark_venus_fixed_h1_v2"
+      - "strategy_asian_bo_eurusd_bg2"
+    funded_strategy_ids:
+      - "strategy_us100_aplus_morning_k17"
+      - "strategy_s2b_xau_usdjpy_h1_1to2"
+    strategy_ids:
+      - "strategy_r16_gold_choch_30m"
+      - "strategy_r15_noise_us100"
+      - "strategy_r15_noise_btcusd"
+      - "strategy_r3_tsmom_h1_limit_v2"
+      - "strategy_r3_rsi2_daily_v2"
+      - "strategy_dark_venus_fixed_h1_v2"
+      - "strategy_asian_bo_eurusd_bg2"
+    markets: ["XAUUSD", "US100", "BTCUSD", "USDJPY", "EURUSD"]
+    risk_engine: "PropPassRiskEngine"
+    # Values below come from risk/firm_rules.py; startup fails if they conflict with 'firm'.
+    # To change this account's firm, also update broker and these values, or remove the optional
+    # blocks below (keep only mode) so the firm table supplies every rule automatically.
+    risk_config:
+      mode: "winner"
+      starting_balance: 5000.0
+      phase1_target_usd: 400.0
+      phase2_target_usd: 200.0
+      static_max_loss_usd: 400.0
+      broker_daily_loss_usd: 200.0
+      daily_risk_cap_usd: 175.0
+      challenge_open_risk_cap_usd: null
+      challenge_floating_cap_usd: null
+      enforce_floating_cap_in_challenge: false
+      max_open: 5
+      max_per_symbol: 1
+      target_cap_mult: 0.8
+      min_day_risk_usd: 35.0
+      min_trade_risk_usd: 15.0
+      min_profitable_days: 3
+      min_profitable_day_usd: 25.0
+      margin_cap_pct: 0.85
+      daily_reset_tz: "America/New_York"
+      daily_reset_hour: 17
+      daily_reset_minute: 0
+      max_min_lot_overshoot_pct: 0.2
+    funded_constraints:
+      min_hold_seconds: 120
+      floating_cap_usd: 100.0
+      daily_stop_usd: -120.0
+    phase_state_file: "/var/lib/forexmind/state/prop_phase_state.json"
+    trade_manager_state_file: "/var/lib/forexmind/state/tm_prop_pass.json"
+
+  PROP_PASS_AQUA:
+    enabled: false
+    execution_mode: "record_only"
+    firm: "aqua_2step_pro"
+    broker: "AquaFunded"
+    account_type: "standard_2step_5k"
+    starting_balance_usd: 5000.0
+    initial_stage: "phase1"
+    challenge_strategy_ids:
+      - "strategy_r16_gold_choch_30m"
+      - "strategy_r15_noise_us100"
+      - "strategy_r15_noise_btcusd"
+      - "strategy_r3_tsmom_h1_limit_v2"
+      - "strategy_r3_rsi2_daily_v2"
+      - "strategy_dark_venus_fixed_h1_v2"
+      - "strategy_asian_bo_eurusd_bg2"
+    funded_strategy_ids:
+      - "strategy_us100_aplus_morning_k17"
+      - "strategy_s2b_xau_usdjpy_h1_1to2"
+    strategy_ids:
+      - "strategy_r16_gold_choch_30m"
+      - "strategy_r15_noise_us100"
+      - "strategy_r15_noise_btcusd"
+      - "strategy_r3_tsmom_h1_limit_v2"
+      - "strategy_r3_rsi2_daily_v2"
+      - "strategy_dark_venus_fixed_h1_v2"
+      - "strategy_asian_bo_eurusd_bg2"
+    markets: ["XAUUSD", "US100", "BTCUSD", "USDJPY", "EURUSD"]
+    risk_engine: "PropPassRiskEngine"
+    # Values below come from risk/firm_rules.py; startup fails if they conflict with 'firm'.
+    # To change this account's firm, also update broker and these values, or remove the optional
+    # blocks below (keep only mode) so the firm table supplies every rule automatically.
+    risk_config:
+      mode: "winner"
+      starting_balance: 5000.0
+      phase1_target_usd: 500.0
+      phase2_target_usd: 250.0
+      static_max_loss_usd: 500.0
+      broker_daily_loss_usd: 250.0
+      daily_risk_cap_usd: 225.0
+      challenge_open_risk_cap_usd: 225.0
+      challenge_floating_cap_usd: null
+      enforce_floating_cap_in_challenge: false
+      max_open: 5
+      max_per_symbol: 1
+      target_cap_mult: 0.8
+      min_day_risk_usd: 35.0
+      min_trade_risk_usd: 15.0
+      min_profitable_days: 0
+      min_profitable_day_usd: 25.0
+      margin_cap_pct: 0.8
+      daily_reset_tz: "UTC"
+      daily_reset_hour: 0
+      daily_reset_minute: 0
+      max_min_lot_overshoot_pct: 0.2
+    funded_constraints:
+      min_hold_seconds: 120
+      floating_cap_usd: 100.0
+      daily_stop_usd: -150.0
+    phase_state_file: "/var/lib/forexmind/state/prop_aqua_phase_state.json"
+    trade_manager_state_file: "/var/lib/forexmind/state/tm_prop_pass_aqua.json"

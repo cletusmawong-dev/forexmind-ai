@@ -7,11 +7,26 @@ outside it is tested against the guide.
 """
 from __future__ import annotations
 
+import pytest
+
 from datetime import datetime as _dt, timezone as _tz
 
 import numpy as np
 import pandas as pd
 
+
+def _final_book_registered() -> bool:
+    try:
+        from app.strategies import OWNER_STRATEGY_IDS as _ids
+        return "strategy_gold_asia_range_bo" in _ids
+    except Exception:
+        return False
+
+
+pytestmark = pytest.mark.skipif(
+    not _final_book_registered(),
+    reason="GOLDASIA/FINAL BOOK wiped (2026-12-30) - kept for reactivation",
+)
 from app.risk.strategy_rules import (halve_if_in_profit_protect, ids_for_group,
                                      ids_for_lock_group, rules_for)
 from app.strategies.gold_asia_range_bo import GoldAsiaRangeBOStrategy

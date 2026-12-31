@@ -29,7 +29,20 @@ from ..strategies import get_strategy
 # implementation passes tests, historical validation and forward demo
 # testing. Docs for these strategies are therefore created PAUSED; the
 # owner activates them explicitly (Strategies screen / audited PATCH).
-START_PAUSED = {}   # WIPE 5: nothing registered - rebuilt with the next book
+START_PAUSED = frozenset({
+    # Lilfish + Prop package (2026-12-31): every doc boots PAUSED until
+    # run_startup_self_check() is green and the owner activates per
+    # config/account_profiles.yaml (record_only first, then live).
+    "strategy_us100_aplus_morning_k17",
+    "strategy_s2b_xau_usdjpy_h1_1to2",
+    "strategy_r16_gold_choch_30m",
+    "strategy_r15_noise_us100",
+    "strategy_r15_noise_btcusd",
+    "strategy_r3_tsmom_h1_limit_v2",
+    "strategy_r3_rsi2_daily_v2",
+    "strategy_dark_venus_fixed_h1_v2",
+    "strategy_asian_bo_eurusd_bg2",
+})
 
 
 LIFECYCLE = {

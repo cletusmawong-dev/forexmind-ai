@@ -72,24 +72,64 @@ from .usdjpy_london_trend_cont import USDJPYLondonTrendContStrategy
 # keep their meaning; they never run. Re-adding = a registry entry below
 # (or registering the NEW strategy the owner is coding).
 # OWNER WIPE 5 (2026-12-30): the owner wiped the ENTIRE app (strategies +
-# all signal/trade history) for an experiment. The registry is intentionally
-# EMPTY: nothing is scanned, nothing generates signals, nothing can trade.
-# ensure_strategy_docs() purges every strategies/ + strategy_versions/ +
-# version_events/ doc from the database on boot; the data wipe (signals,
-# notifications, exec_events, trades) was executed directly on Supabase
-# 2026-12-30 with the owner's explicit confirmation (no backup, per owner).
-# The six v2 modules stay imported-but-UNREGISTERED below purely so they
-# remain available for the experiment; they never run while unregistered.
-from .r16_gold_choch_30m import GoldCHoCH30m                  # noqa: F401
-from .r15_noise_us100 import NoiseBoundaryUS100               # noqa: F401
-from .r15_noise_btcusd import NoiseBoundaryBTCUSD             # noqa: F401
-from .r3_tsmom_h1_limit_v2 import R3TsmomH1LimitV2            # noqa: F401
-from .r3_rsi2_daily_v2 import R3Rsi2DailyV2                   # noqa: F401
-from .dark_venus_fixed_h1_v2 import DarkVenusFixedV2          # noqa: F401
+# all signal/trade history) for an experiment. The experiment has arrived:
+# the owner's Lilfish + Prop dual-account package (2026-12-31) registers NINE
+# strategies across TWO accounts:
+#   LILFISH   (Aqua Funded $5K 2-Step Pro live, trailing floor, cushion sizing)
+#     strategy_us100_aplus_morning_k17   US100 M5 A+ Morning (k=1.7)
+#     strategy_s2b_xau_usdjpy_h1_1to2    XAUUSD+USDJPY H1 pullback limit pure 1:2
+#   PROP_PASS (Blue Guardian $5K Standard 2-Step challenge, 5-market playbook;
+#              auto-switches to Lilfish rules when funded)
+#     strategy_r16_gold_choch_30m        XAUUSD 30m CHoCH retest limit
+#     strategy_r15_noise_us100           US100 M1 noise boundary (broker feed only)
+#     strategy_r15_noise_btcusd          BTCUSD M1 noise boundary (broker feed only)
+#     strategy_r3_tsmom_h1_limit_v2      XAU/US100/BTC H1 TSMOM limit
+#     strategy_r3_rsi2_daily_v2          XAU/US100/BTC daily RSI2
+#     strategy_dark_venus_fixed_h1_v2    XAU/US100/BTC/USDJPY H1 fixed (pkg adds USDJPY)
+#     strategy_asian_bo_eurusd_bg2       EURUSD 15m Asian range London breakout
+# All docs boot PAUSED (START_PAUSED); accounts start record_only until
+# run_startup_self_check() is green, then the owner flips to live.
+# Sizing and account-level risk are OWNED by the risk engines
+# (risk/risk_engine_lilfish.py + risk/risk_engine_prop.py) driven by
+# config/account_profiles.yaml - never by the legacy percent sizing.
+from .us100_aplus_morning_k17 import US100APlusMorningK17
+from .s2b_xau_usdjpy_h1_1to2 import S2BGoldUsdJpyH1Fixed1to2
+from .r16_gold_choch_30m import GoldCHoCH30m
+from .r15_noise_us100 import NoiseBoundaryUS100
+from .r15_noise_btcusd import NoiseBoundaryBTCUSD
+from .r3_tsmom_h1_limit_v2 import R3TsmomH1LimitV2
+from .r3_rsi2_daily_v2 import R3Rsi2DailyV2
+from .dark_venus_fixed_h1_v2 import DarkVenusFixedV2
+from .asian_bo_eurusd_bg2 import AsianBreakoutEURUSD
+# sizing helpers (unregistered - imported by engines/wiring, never scanned)
+from .equity_sizing_v2 import *  # noqa: F401,F403
+from .bg_challenge_sizer_bg2 import *  # noqa: F401,F403
 
-OWNER_STRATEGY_IDS = frozenset()
+OWNER_STRATEGY_IDS = frozenset({
+    # LILFISH
+    US100APlusMorningK17.id,
+    S2BGoldUsdJpyH1Fixed1to2.id,
+    # PROP_PASS
+    GoldCHoCH30m.id,
+    NoiseBoundaryUS100.id,
+    NoiseBoundaryBTCUSD.id,
+    R3TsmomH1LimitV2.id,
+    R3Rsi2DailyV2.id,
+    DarkVenusFixedV2.id,
+    AsianBreakoutEURUSD.id,
+})
 
-STRATEGY_CLASSES: Dict[str, Type[BaseStrategy]] = {}
+STRATEGY_CLASSES: Dict[str, Type[BaseStrategy]] = {
+    US100APlusMorningK17.id: US100APlusMorningK17,
+    S2BGoldUsdJpyH1Fixed1to2.id: S2BGoldUsdJpyH1Fixed1to2,
+    GoldCHoCH30m.id: GoldCHoCH30m,
+    NoiseBoundaryUS100.id: NoiseBoundaryUS100,
+    NoiseBoundaryBTCUSD.id: NoiseBoundaryBTCUSD,
+    R3TsmomH1LimitV2.id: R3TsmomH1LimitV2,
+    R3Rsi2DailyV2.id: R3Rsi2DailyV2,
+    DarkVenusFixedV2.id: DarkVenusFixedV2,
+    AsianBreakoutEURUSD.id: AsianBreakoutEURUSD,
+}
 
 _INSTANCES: Dict[str, BaseStrategy] = {}
 

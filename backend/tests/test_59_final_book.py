@@ -10,6 +10,23 @@ from __future__ import annotations
 
 from datetime import datetime as _dt, timezone as _tz
 
+import pytest
+
+
+def _final_book_registered() -> bool:
+    try:
+        from app.strategies import OWNER_STRATEGY_IDS as _ids
+        return "strategy_gold_asia_range_bo" in _ids
+    except Exception:
+        return False
+
+
+pytestmark = pytest.mark.skipif(
+    not _final_book_registered(),
+    reason="FINAL BOOK wiped (2026-12-28/30) - suite kept for reactivation; "
+           "the LILFISH+PROP package has its own tests (test_risk_engines etc.)",
+)
+
 import numpy as np
 import pandas as pd
 
@@ -202,7 +219,7 @@ def test_registry_seven_all_live():
         _pt.skip("FINAL BOOK not registered - test describes the FINAL BOOK; new book has its own tests")
     import pytest as _pt
     from app.strategies import OWNER_STRATEGY_IDS as _ids
-    if not _ids:
+    if "strategy_gold_asia_range_bo" not in _ids:
         _pt.skip("WIPE 4 (2026-12-28): registry empty - FINAL BOOK test reactivates with the new book")
     from app.strategies import OWNER_STRATEGY_IDS, STRATEGY_CLASSES
     assert len(OWNER_STRATEGY_IDS) == 7 and set(STRATEGY_CLASSES) == set(OWNER_STRATEGY_IDS)

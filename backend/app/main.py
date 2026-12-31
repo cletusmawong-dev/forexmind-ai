@@ -64,6 +64,17 @@ async def startup():
         # Quota gate or transient DB issue: boot anyway so market-data and
         # health endpoints stay up; DB-backed features degrade honestly.
         print(f"[startup] database init degraded: {e}")
+    # LILFISH + PROP PACKAGE (owner 2026-12-31): load account profiles, build
+    # the per-account risk engines, run the launch self-check (0 errors gates
+    # order routing; accounts start record_only regardless).
+    try:
+        from .execution.accounts import startup as accounts_startup
+        _acct_boot = await asyncio.to_thread(accounts_startup)
+        print(f"[startup] account runtime: {_acct_boot['accounts']} "
+              f"self_check_ok={(_acct_boot.get('self_check') or {}).get('ok')}", flush=True)
+    except Exception as e:
+        print(f"[startup] account runtime degraded (fail-closed): "
+              f"{type(e).__name__}: {e}", flush=True)
     if settings.jwt_secret_is_ephemeral:
         print("[startup] WARNING: FOREXMIND_JWT_SECRET is not set - using a random "
               "per-process secret (logins reset on every restart).", flush=True)
@@ -278,21 +289,20 @@ async def live_loop():
             except Exception:
                 pass
 
-            if now - last_trade_manager > 30:
+            # LILFISH + PROP PACKAGE (owner 2026-12-31): the per-account
+            # runtime tick every ~10s (spec 5-15s) - engine daily resets /
+            # trailing floor, floating guard (immediate flatten on
+            # EMERGENCY_FLATTEN), persistent trade-manager step, and
+            # closed-trade reporting. Supersedes the single-account
+            # managed_tick + $90 portfolio guard (engines own the caps now).
+            if now - last_trade_manager > 10:
                 last_trade_manager = now
                 try:
-                    from .execution.trade_manager import managed_tick
-                    await asyncio.to_thread(managed_tick)
-                except Exception:
-                    pass
-
-            if now - last_portfolio_guard > 60:
-                last_portfolio_guard = now
-                try:
-                    from .execution.mt5 import portfolio_emergency_guard
-                    await asyncio.to_thread(portfolio_emergency_guard)
-                except Exception:
-                    pass
+                    from .execution.accounts import accounts_tick
+                    await asyncio.to_thread(accounts_tick)
+                except Exception as _at_exc:
+                    print(f"[accounts] tick failed: {type(_at_exc).__name__}: {_at_exc}",
+                          flush=True)
 
             cur_15m = int(now // 900)
             if cur_15m != last_scan_15m:

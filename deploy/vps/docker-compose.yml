@@ -16,10 +16,19 @@ services:
     # reaches them as host.docker.internal. Slot 1's URL is unchanged.
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    volumes:
+      # account profiles: edit on the VPS (or via git) and the runtime reloads
+      # the engines automatically (floors/phases live in the state volume)
+      - ../../backend/config:/app/config
+      # persistent per-account state (Lilfish floor, prop phases, trade
+      # managers) - MUST survive restarts and rebuilds
+      - /var/lib/forexmind/state:/var/lib/forexmind/state
     environment:
       # fixed for this host (override in .env if ever needed)
       - PORT=8000
-      - MT5_BRIDGE_URL=http://169.58.98.139:8700
+      # bridge is reached via the docker host gateway (repo default 2026-12-21;
+      # the stale 169.58.98.139 pin would break every rebuild)
+      - MT5_BRIDGE_URL=${MT5_BRIDGE_URL:-http://172.18.0.1:8700}
       - REPLAY_ENABLED=0
     healthcheck:
       test: ["CMD", "python", "-c",

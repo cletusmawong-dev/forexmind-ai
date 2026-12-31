@@ -999,6 +999,26 @@ def execute_signal(signal: dict, user_id: str) -> None:
               detail="strategy record-only (research)")
         return
 
+    # LILFISH + PROP PACKAGE (owner 2026-12-31): package strategies route
+    # through their account risk engine (engine-sized lots, engine gates,
+    # persistent per-account trade manager). The legacy sizing/gate path
+    # below NEVER sees a package strategy.
+    try:
+        from .accounts import package_dispatch
+        _pkg = package_dispatch(signal, user_id, store)
+        if _pkg is not None:
+            return
+    except Exception as _pkg_exc:
+        # fail-closed: a broken package runtime must never fall through to
+        # legacy percent sizing
+        if signal.get("id"):
+            store.update("signals", signal["id"], {
+                "execution_status": "SKIPPED_PACKAGE_RUNTIME_ERROR",
+                "mt5_note": f"package runtime error: {type(_pkg_exc).__name__}: {_pkg_exc}"})
+        _log(f"Execution blocked - package runtime error: "
+             f"{type(_pkg_exc).__name__}: {_pkg_exc}", market, kind="EXEC_WARN")
+        return
+
     # NEW BOOK v2 managed mode (owner directive 2026-12-30 #1): the trade
     # manager owns LIMIT entries (staged -> placed -> filled -> partials/BE/
     # time exits) and RSI2's next-daily-open entry. Market strategies (DV,

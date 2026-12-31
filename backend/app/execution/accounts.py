@@ -1,0 +1,1028 @@
+"""Multi-account runtime: LILFISH + PROP_PASS (owner package 2026-12-31).
+
+The owner's dual-account package runs SEPARATE accounts simultaneously, each
+with its own risk engine, its own persistent state files, and its own trade
+manager instance:
+
+  LILFISH    Aqua Funded $5K 2-Step Pro live (trailing floor, cushion sizing)
+  PROP_PASS  Blue Guardian $5K Standard 2-Step (challenge -> auto-Lilfish
+             when funded; PROP_PASS_AQUA variant is shipped disabled)
+
+Source of truth is config/account_profiles.yaml (reloaded automatically when
+the file changes on disk - engines rebuild; floors/phases survive because the
+engines persist their own state to /var/lib/forexmind/state).
+
+Owner contract (PASTE_TO_AGENT.md):
+  * every 5-15s per enabled account: engine.on_tick_or_bar(), trade-manager
+    step, check_floating_guard() with immediate flatten on EMERGENCY_FLATTEN
+  * LILFISH risk inputs via build_account_state(); every closed trade reported
+    exactly once via record_closed_trade()
+  * US100 is the broker cash CFD (NAS100/USTEC), never QQQ
+  * daily resets: 00:00 UTC for Aqua (updates the trailing floor),
+    17:00 America/New_York for Blue Guardian
+  * start record_only; order routing gated on run_startup_self_check() = 0
+    errors (fail-closed)
+
+Nothing here ever places an order outside the engines: sizing comes ONLY from
+LilfishRiskEngine/PropPassRiskEngine.evaluate_entry() - the legacy percent
+sizing path never sees a package strategy.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+from ..config import settings
+from .mt5 import bridge_get, bridge_post
+from .trade_manager import ManagedTrade, Quote, TradeManager
+from ..risk.lot_sizing import DEFAULT_SYMBOL_SPECS, SymbolSpec
+from ..risk.strategy_rules import PACKAGE_STRATEGY_RULES, package_rule
+from ..risk.profile_loader import load_account_profiles
+from ..risk.risk_engine_lilfish import (
+    LilfishRiskEngine,
+    OpenOrderRisk,
+)
+from ..risk.risk_engine_prop import (
+    PropOpenPosition,
+    PropPassRiskEngine,
+    PropPhaseState,
+)
+
+log = logging.getLogger("fxm.accounts")
+
+REPO_BACKEND_DIR = Path(__file__).resolve().parents[2]
+DEFAULT_CONFIG_PATH = REPO_BACKEND_DIR / "config" / "account_profiles.yaml"
+
+PARTIAL_GROUPS: Dict[str, List[Dict[str, Any]]] = {
+    # R16: 1/3 at TP1, 1/3 at TP2, 1/3 at TP3 + BE at entry after TP1
+    "strategy_r16_gold_choch_30m": [
+        {"name": "tp1", "fraction": 1.0 / 3.0, "leg": 0, "move_be": True, "be_lock_r": 0.0},
+        {"name": "tp2", "fraction": 1.0 / 3.0, "leg": 1, "move_be": False},
+        {"name": "tp3", "fraction": 1.0, "leg": 2, "move_be": False},
+    ],
+    # R3-TSMOM: 50% at 1R + BE, the rest runs to 3R
+    "strategy_r3_tsmom_h1_limit_v2": [
+        {"name": "tp1", "fraction": 0.5, "leg": 0, "move_be": True, "be_lock_r": 0.0},
+        {"name": "tp2", "fraction": 1.0, "leg": 1, "move_be": False},
+    ],
+}
+NO_BROKER_TP = {
+    # the trade manager owns the exit ladder - a broker TP would close the
+    # FULL position at TP1 and kill the partial plan
+    "strategy_r16_gold_choch_30m",
+    "strategy_r3_tsmom_h1_limit_v2",
+    "strategy_r3_rsi2_daily_v2",     # signal / max-hold exits only
+    "strategy_us100_aplus_morning_k17",  # EOD runner (no TP by design)
+}
+RSI2_EXIT_STRATEGY = "strategy_r3_rsi2_daily_v2"
+
+_SELFCHECK_TTL_SEC = 900          # re-run the full self-check every 15 min
+_SPEC_TTL_SEC = 300               # symbol spec cache
+
+
+# ---------------------------------------------------------------------------
+# configuration loading (auto-reload on file change)
+# ---------------------------------------------------------------------------
+class _ConfigState:
+    path: Optional[Path] = None
+    mtime: float = 0.0
+    raw: Dict[str, Any] = {}
+    loaded_at: float = 0.0
+
+
+_CONF = _ConfigState()
+
+
+def config_path() -> Path:
+    env = os.environ.get("FXM_ACCOUNT_PROFILES")
+    return Path(env) if env else DEFAULT_CONFIG_PATH
+
+
+def _rewrite_state_path(p: str) -> str:
+    """Honor FXM_STATE_DIR (tests/local) over the yaml's /var/lib path."""
+    override = os.environ.get("FXM_STATE_DIR")
+    if not override or not p:
+        return p
+    return str(Path(override) / Path(p).name)
+
+
+def load_profiles(force: bool = False) -> Dict[str, Any]:
+    """Load (and cache) account_profiles.yaml; reload when the file changes."""
+    path = config_path()
+    try:
+        mt = path.stat().st_mtime
+    except OSError:
+        return _CONF.raw
+    if not force and _CONF.raw and _CONF.path == path and mt == _CONF.mtime:
+        return _CONF.raw
+    cfg = load_account_profiles(path)
+    cfg = cfg if isinstance(cfg, dict) else {}
+    state_dir = _rewrite_state_path(str(cfg.get("state_dir") or "/var/lib/forexmind/state"))
+    cfg["state_dir"] = state_dir
+    for name, acct in (cfg.get("accounts") or {}).items():
+        for key in ("risk_state_file", "trade_manager_state_file", "phase_state_file"):
+            if acct.get(key):
+                acct[key] = _rewrite_state_path(str(acct[key]))
+    _CONF.path, _CONF.mtime, _CONF.raw, _CONF.loaded_at = path, mt, cfg, time.time()
+    log.info("account profiles loaded: %s (%s)", path,
+             ", ".join(f"{n}={'on' if a.get('enabled') else 'off'}"
+                       for n, a in (cfg.get("accounts") or {}).items()))
+    return cfg
+
+
+# ---------------------------------------------------------------------------
+# broker adapter (the package's BrokerAdapter protocol over the MT5 bridge)
+# ---------------------------------------------------------------------------
+class BridgeBroker:
+    """Implements the package's BrokerAdapter protocol for one account.
+
+    account_id is the profile name (LILFISH / PROP_PASS) - the bridge target
+    is resolved per account (slot-1 bridge today; per-account bridge_url when
+    the owner provisions the Blue Guardian terminal)."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def modify_sl(self, account_id: str, ticket: str, new_sl: float) -> bool:
+        res = bridge_post("/modify_sl", {"ticket": int(ticket), "sl": float(new_sl)},
+                          timeout=15)
+        return bool((res or {}).get("ok"))
+
+    def close_position(self, account_id: str, ticket: str,
+                       lots: Optional[float] = None, reason: str = "") -> bool:
+        payload: Dict[str, Any] = {"ticket": int(ticket)}
+        if lots:
+            payload["volume"] = float(lots)
+        res = bridge_post("/close", payload, timeout=15)
+        return bool((res or {}).get("ok"))
+
+    def cancel_pending(self, account_id: str, ticket: str, reason: str = "") -> bool:
+        res = bridge_post("/cancel_order", {"ticket": int(ticket)}, timeout=15)
+        return bool((res or {}).get("ok"))
+
+
+# ---------------------------------------------------------------------------
+# per-account runtime
+# ---------------------------------------------------------------------------
+class AccountRuntime:
+    def __init__(self, name: str, acct: Dict[str, Any]) -> None:
+        self.name = name
+        self.acct = acct
+        self.enabled = bool(acct.get("enabled", True))
+        self.mode = str(acct.get("execution_mode") or "record_only")
+        self.kind = "lilfish" if (acct.get("risk_engine") or "LilfishRiskEngine") == "LilfishRiskEngine" else "prop"
+        self.markets: List[str] = list(acct.get("markets") or [])
+        self.broker = BridgeBroker(name)
+        self.tm = TradeManager(self.broker,
+                               acct.get("trade_manager_state_file")
+                               or f"tm_{name.lower()}.json",
+                               alert_fn=_telegram_alert)
+        self.engine: Any = None
+        self._specs: Dict[str, SymbolSpec] = {}
+        self._spec_ts: float = 0.0
+        self._last_open_tickets: Dict[str, float] = {}   # ticket -> snapshot profit
+        self.provisioned: Optional[Dict[str, Any]] = None
+        if self.kind == "lilfish":
+            self.engine = LilfishRiskEngine.from_account_profile(name, acct)
+        else:
+            self.engine = PropPassRiskEngine.from_account_profile(name, acct)
+
+    # ---------------- identity / provisioning ----------------
+    def active_strategy_ids(self) -> List[str]:
+        try:
+            return list(self.engine.active_strategy_ids(self.acct))
+        except Exception:
+            sids = list(self.acct.get("strategy_ids") or [])
+            for k in ("challenge_strategy_ids", "funded_strategy_ids"):
+                for x in self.acct.get(k) or []:
+                    if x not in sids:
+                        sids.append(x)
+            return sids
+
+    def owns_strategy(self, strategy_id: str) -> bool:
+        return strategy_id in self.active_strategy_ids()
+
+    def min_hold_seconds(self) -> int:
+        try:
+            return int(getattr(self.engine, "min_hold_seconds", 0) or 0)
+        except Exception:
+            return 0
+
+    def resolve_broker_account(self) -> Optional[Dict[str, Any]]:
+        """Find this profile's trading_accounts row (its own broker login)."""
+        if self._account_row_checked_at and time.time() - self._account_row_checked_at < 120:
+            return self.provisioned
+        self._account_row_checked_at = time.time()
+        try:
+            from ..db.store import get_store
+            rows = get_store().list("trading_accounts",
+                                    filters={"userId": settings.owner_user_id}, limit=10)
+        except Exception:
+            rows = []
+        want_broker = str(self.acct.get("broker") or "").lower()
+        for r in rows or []:
+            if str(r.get("broker") or "").lower() != want_broker:
+                continue
+            if not r.get("is_active") or r.get("mode") == "signals_only":
+                continue
+            self.provisioned = r
+            return r
+        self.provisioned = None
+        return None
+
+    _account_row_checked_at: float = 0.0
+
+    # ---------------- broker snapshots ----------------
+    def account_snapshot(self) -> Optional[Dict[str, Any]]:
+        try:
+            snap = bridge_get("/account", timeout=8) or {}
+            bal = float(snap.get("balance") or 0.0)
+            eq = float(snap.get("equity") or 0.0)
+            if bal > 0 and eq > 0:
+                return {"balance": bal, "equity": eq}
+        except Exception:
+            pass
+        return None
+
+    def spec_for(self, market: str) -> SymbolSpec:
+        """Live broker spec per broker (tick/contract/min lot), 5-min cache,
+        package DEFAULT_SYMBOL_SPECS as the honest fallback."""
+        now = time.time()
+        m = market.upper()
+        if m in self._specs and now - self._spec_ts < _SPEC_TTL_SEC:
+            return self._specs[m]
+        self._spec_ts = now
+        try:
+            info = bridge_get(f"/symbol_info?market={m}", timeout=8) or {}
+            if info.get("trade_tick_value") and info.get("trade_tick_size"):
+                spec = SymbolSpec(
+                    symbol=m,
+                    broker_symbol=str(info.get("symbol") or m),
+                    tick_size=float(info["trade_tick_size"]),
+                    tick_value=float(info["trade_tick_value"]),
+                    contract_size=float(info.get("trade_contract_size") or 1.0),
+                    lot_min=float(info.get("volume_min") or 0.01),
+                    lot_max=float(info.get("volume_max") or 100.0),
+                    lot_step=float(info.get("volume_step") or 0.01),
+                    stops_level_px=float(info.get("stops_level") or 0) *
+                    (float(info["trade_tick_size"]) or 1.0),
+                    leverage=float(info.get("leverage") or 100.0),
+                )
+                # US100 must be the broker cash CFD - never an ETF proxy
+                if m == "US100" and spec.broker_symbol.upper() in ("QQQ", "TQQQ", "SQQQ"):
+                    log.error("US100 maps to forbidden proxy %s - refusing spec", spec.broker_symbol)
+                else:
+                    self._specs[m] = spec
+                    return spec
+        except Exception:
+            pass
+        base = DEFAULT_SYMBOL_SPECS.get(m)
+        if base is not None:          # package fallback specs (Aqua-verified)
+            self._specs[m] = base
+            return self._specs[m]
+        raise KeyError(f"no symbol spec available for {m}")
+
+    def open_order_risk(self) -> Tuple[List[OpenOrderRisk], List[Dict[str, Any]]]:
+        """(engine-facing risk rows, raw rows for the prop engine) from the
+        bridge positions/orders + the trade manager's own risk records."""
+        lil: List[OpenOrderRisk] = []
+        prop: List[PropOpenPosition] = []
+        try:
+            positions = list((bridge_get("/positions", timeout=8) or {}).get("positions") or [])
+            orders = list((bridge_get("/orders", timeout=8) or {}).get("orders") or [])
+        except Exception:
+            positions, orders = [], []
+        rows: List[Tuple[str, str, str, Optional[float], float, float, bool, float]] = []
+        for p in positions:
+            t = str(p.get("ticket") or "")
+            rows.append((t, str(p.get("symbol") or ""), str(p.get("comment") or ""),
+                         _px(p.get("sl")), float(p.get("volume") or 0),
+                         float(p.get("profit") or 0.0), False,
+                         float(p.get("price_current") or p.get("price_open") or 0)))
+        for o in orders:
+            t = str(o.get("ticket") or "")
+            rows.append((t, str(o.get("symbol") or ""), str(o.get("comment") or ""),
+                         _px(o.get("sl")), float(o.get("volume_current") or o.get("volume") or 0),
+                         0.0, True, float(o.get("price_open") or 0)))
+        for ticket, symbol, comment, sl, lots, profit, is_pending, px in rows:
+            sid = self._strategy_for_ticket(ticket, comment, symbol)
+            risk_usd = self._risk_usd_for(ticket, symbol, sl, lots, px)
+            margin = _margin_for(symbol, lots, px)
+            lil.append(OpenOrderRisk(symbol=symbol.upper(), strategy_id=sid,
+                                     risk_usd=risk_usd, floating_pnl_usd=profit,
+                                     is_pending=is_pending))
+            prop.append(PropOpenPosition(symbol=symbol.upper(), strategy_id=sid,
+                                         risk_usd=risk_usd, used_margin_usd=margin,
+                                         floating_pnl_usd=profit, is_pending=is_pending))
+        return lil, prop
+
+    def _strategy_for_ticket(self, ticket: str, comment: str, symbol: str) -> str:
+        t = self.tm.trades.get(ticket)
+        if t is not None:
+            return t.strategy_id
+        c = str(comment or "")
+        for sid in self.active_strategy_ids():
+            if sid in c:
+                return sid
+        return "manual_or_unknown"
+
+    def _risk_usd_for(self, ticket: str, symbol: str, sl: Optional[float], lots: float,
+                      px: float = 0.0) -> float:
+        """Initial risk-to-stop of an open/pending row. TM-managed tickets use
+        their placement record; foreign rows are estimated from the SL (0 when
+        no SL - the engine's caps then treat them conservatively via float P/L)."""
+        t = self.tm.trades.get(ticket)
+        if t is not None and t.initial_risk_px > 0 and lots > 0:
+            try:
+                spec = self.spec_for(symbol)
+                return abs(t.entry_price - t.sl) / spec.tick_size * spec.tick_value * t.lots_initial
+            except Exception:
+                pass
+        try:
+            if sl and lots > 0:
+                ref = px
+                if not ref:
+                    info = bridge_get(f"/quote?market={symbol.upper()}", timeout=6) or {}
+                    ref = float(info.get("bid") or info.get("ask") or 0)
+                if ref:
+                    spec = self.spec_for(symbol)
+                    return abs(ref - sl) / spec.tick_size * spec.tick_value * lots
+        except Exception:
+            pass
+        return 0.0
+
+    # ---------------- floating guard + flatten ----------------
+    def floating_guard(self, balance: float, equity: float,
+                       lil_rows: List[OpenOrderRisk],
+                       prop_rows: List[PropOpenPosition]) -> Tuple[str, str, float]:
+        if self.kind == "lilfish":
+            state = self.engine.build_account_state(
+                balance=balance, equity=equity, open_orders=tuple(lil_rows),
+                trades_today_by_symbol=self.trades_today_by_symbol())
+            g = self.engine.check_floating_guard(state)
+        else:
+            g = self.engine.check_floating_guard(balance, equity, tuple(prop_rows))
+        return str(g.action), str(g.reason or ""), float(g.floating_loss_usd or 0.0)
+
+    def flatten_all(self, reason: str, now: datetime) -> List[str]:
+        """EMERGENCY_FLATTEN: the trade manager's own rows + ANY foreign
+        position/pending on this broker login. Never leaves anything open."""
+        actions = list(self.tm.emergency_flatten_account(self.name, reason, now))
+        try:
+            positions = list((bridge_get("/positions", timeout=8) or {}).get("positions") or [])
+            orders = list((bridge_get("/orders", timeout=8) or {}).get("orders") or [])
+        except Exception:
+            positions, orders = [], []
+        for p in positions:
+            t = str(p.get("ticket") or "")
+            try:
+                if bridge_post("/close", {"ticket": int(t)}, timeout=15):
+                    actions.append(f"closed_foreign:{t}")
+            except Exception:
+                pass
+        for o in orders:
+            t = str(o.get("ticket") or "")
+            try:
+                if bridge_post("/cancel_order", {"ticket": int(t)}, timeout=15):
+                    actions.append(f"cancelled_foreign:{t}")
+            except Exception:
+                pass
+        return actions
+
+    def trades_today_by_symbol(self) -> Dict[str, int]:
+        """FILLED trades per symbol today (UTC) from the manager's records."""
+        out: Dict[str, int] = {}
+        today = datetime.now(timezone.utc).date()
+        for t in self.tm.trades.values():
+            if t.status == "CANCELLED" or not t.filled_at_utc:
+                continue
+            try:
+                if datetime.fromisoformat(t.filled_at_utc).date() == today:
+                    out[t.symbol.upper()] = out.get(t.symbol.upper(), 0) + 1
+            except Exception:
+                pass
+        return out
+
+    # ---------------- closed-trade reporting (once per trade) ----------------
+    def report_closed_trades(self, now: datetime) -> List[str]:
+        """Detect tickets that vanished from the broker since the last tick and
+        report each one ONCE to the engine (record_closed_trade)."""
+        try:
+            positions = list((bridge_get("/positions", timeout=8) or {}).get("positions") or [])
+        except Exception:
+            return []
+        prev = dict(self._last_open_tickets)
+        live = {str(p.get("ticket") or ""): float(p.get("profit") or 0.0)
+                for p in positions}
+        reported: List[str] = []
+        for ticket, last_profit in prev.items():
+            if ticket in live:
+                continue
+            t = self.tm.trades.get(ticket)
+            pnl = self._closed_pnl(ticket, t, now, float(last_profit or 0.0))
+            if self.kind == "lilfish":
+                try:
+                    self.engine.record_closed_trade(pnl)
+                except Exception as exc:
+                    log.warning("[%s] record_closed_trade(%s) failed: %s", self.name, ticket, exc)
+                    continue
+            else:
+                try:
+                    bal = float((bridge_get("/account", timeout=6) or {}).get("balance") or 0.0)
+                    self.engine.record_closed_trade(pnl, bal, now)
+                except Exception as exc:
+                    log.warning("[%s] prop record_closed_trade(%s) failed: %s", self.name, ticket, exc)
+                    continue
+            reported.append(f"{ticket}:{pnl:+.2f}")
+            self._alert_close(ticket, t, pnl)
+        self._last_open_tickets = dict(live)
+        return reported
+
+    def _closed_pnl(self, ticket: str, t: Optional[ManagedTrade], now: datetime,
+                    last_seen_profit: float = 0.0) -> float:
+        """Net closed P/L from the broker's deal history for one ticket."""
+        since = (now - timedelta(hours=48)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        try:
+            deals = bridge_get(f"/deals?since={since}", timeout=8) or {}
+            items = deals.get("deals") or deals.get("items") or []
+            pnl = 0.0
+            hit = False
+            for d in items:
+                pid = str(d.get("position_id") or d.get("position") or "")
+                if pid and pid == str(ticket):
+                    pnl += float(d.get("profit") or 0.0) + float(d.get("swap") or 0.0) \
+                        + float(d.get("commission") or 0.0)
+                    hit = True
+            if hit:
+                return round(pnl, 2)
+        except Exception:
+            pass
+        # fallback: the last seen floating P/L (honest approximation, logged)
+        log.warning("[%s] no deal history for closed ticket %s - using last seen P/L %.2f",
+                    self.name, ticket, last_seen_profit)
+        return round(last_seen_profit, 2)
+
+    def _alert_close(self, ticket: str, t: Optional[ManagedTrade], pnl: float) -> None:
+        try:
+            from ..notifications.service import notify
+            label = f"{t.symbol} {t.direction}" if t is not None else f"#{ticket}"
+            notify(settings.owner_user_id, "TRADE_CLOSED",
+                   f"{self.name}: {label} closed",
+                   f"{self.name} | ticket #{ticket}\nNet P/L: {pnl:+,.2f} USD",
+                   signal_id=(t.signal_id if t is not None else None))
+        except Exception:
+            pass
+
+
+def _px(v: Any) -> Optional[float]:
+    try:
+        f = float(v or 0)
+        return f if f > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _margin_for(symbol: str, lots: float, price: float = 0.0) -> float:
+    """Conservative notional/leverage margin estimate in USD (0 when the price
+    is unknown - only the prop engine's margin cap consumes this)."""
+    base = DEFAULT_SYMBOL_SPECS.get(symbol.upper())
+    if not base or lots <= 0 or price <= 0:
+        return 0.0
+    try:
+        contract = float(base.get("contract_size") or 1.0)
+        lev = float(base.get("leverage") or 50.0)
+        if lev <= 0:
+            return 0.0
+        return lots * contract * price / lev
+    except Exception:
+        return 0.0
+
+
+def _telegram_alert(level: str, msg: str) -> None:
+    """The package trade manager's alert hook -> Telegram for WARN/CRITICAL."""
+    try:
+        if level.upper() in ("WARN", "ERROR", "CRITICAL"):
+            from ..notifications.service import notify
+            notify(settings.owner_user_id, "TRADE_MANAGER",
+                   f"Trade manager {level}", msg)
+    except Exception:
+        pass
+
+
+# ---------------------------------------------------------------------------
+# runtime registry (rebuilt automatically when the yaml changes)
+# ---------------------------------------------------------------------------
+_RUNTIMES: Dict[str, AccountRuntime] = {}
+_RUNTIMES_MTIME: float = 0.0
+
+
+def get_runtimes(force_reload: bool = False) -> Dict[str, AccountRuntime]:
+    global _RUNTIMES, _RUNTIMES_MTIME
+    cfg = load_profiles(force=force_reload)
+    try:
+        mt = config_path().stat().st_mtime
+    except OSError:
+        return _RUNTIMES
+    if _RUNTIMES and mt == _RUNTIMES_MTIME and not force_reload:
+        return _RUNTIMES
+    _RUNTIMES_MTIME = mt
+    fresh: Dict[str, AccountRuntime] = {}
+    for name, acct in (cfg.get("accounts") or {}).items():
+        try:
+            fresh[name] = AccountRuntime(name, acct)
+        except Exception as exc:
+            log.error("account runtime %s failed to build: %s", name, exc)
+    _RUNTIMES = fresh
+    log.info("account runtimes: %s", {n: f"{r.kind}/{r.mode}/enabled={r.enabled}"
+                                      for n, r in fresh.items()})
+    reconcile_strategy_docs()
+    return _RUNTIMES
+
+
+def enabled_runtimes() -> List[AccountRuntime]:
+    return [r for r in get_runtimes().values() if r.enabled]
+
+
+def account_for_strategy(strategy_id: str) -> Optional[AccountRuntime]:
+    for r in get_runtimes().values():
+        if r.enabled and r.owns_strategy(strategy_id):
+            return r
+    return None
+
+
+# ---------------------------------------------------------------------------
+# strategy doc reconciliation (yaml is the control plane)
+# ---------------------------------------------------------------------------
+def reconcile_strategy_docs() -> None:
+    """Enabled account -> its strategy docs ACTIVE with the account's mode
+    (record_only | live). Disabled accounts keep their docs PAUSED. Runs at
+    boot and on every config reload; respects an owner's manual PATCH by only
+    moving docs whose status lags the config."""
+    try:
+        from ..db.store import get_store
+        store = get_store()
+        cfg = load_profiles()
+        accounts = cfg.get("accounts") or {}
+        active_map: Dict[str, Tuple[str, str]] = {}   # sid -> (mode, account)
+        for name, acct in accounts.items():
+            if not acct.get("enabled", True):
+                continue
+            mode = str(acct.get("execution_mode") or "record_only")
+            for sid in (acct.get("strategy_ids") or []):
+                active_map.setdefault(sid, (mode, name))
+            stage = None
+            try:
+                rt = _RUNTIMES.get(name)
+                stage = str(getattr(rt.engine.phase, "stage", "")) if rt is not None else None
+            except Exception:
+                stage = None
+            if stage == "funded":
+                for sid in (acct.get("funded_strategy_ids") or []):
+                    active_map.setdefault(sid, (mode, name))
+        for doc in store.list("strategies", limit=1000):
+            sid = doc.get("id")
+            if sid not in active_map:
+                continue
+            mode, acct_name = active_map[sid]
+            # Bootstrap-only activation: a doc we have already reconciled
+            # carries account_profile - its PAUSE is then a deliberate owner
+            # action and is NEVER overridden here (same doctrine as
+            # ensure_strategy_docs: PAUSED is always respected).
+            if doc.get("account_profile"):
+                continue
+            patch: Dict[str, Any] = {
+                "status": "ACTIVE",
+                "execution": "record_only" if mode == "record_only" else "live",
+                "account_profile": acct_name,
+            }
+            store.update("strategies", sid, patch)
+            log.info("strategy doc %s bootstrapped from config: %s", sid, patch)
+    except Exception as exc:
+        log.warning("strategy doc reconciliation failed: %s", exc)
+
+
+# ---------------------------------------------------------------------------
+# startup self-check (gates order routing; 0 errors required for live)
+# ---------------------------------------------------------------------------
+_LAST_SELF_CHECK: Optional[Dict[str, Any]] = {"at": 0.0, "ok": None, "report": None}
+
+
+def run_self_check(force: bool = False) -> Dict[str, Any]:
+    """run_startup_self_check() over the live config + live broker specs."""
+    from .startup_self_check import run_startup_self_check as _run
+    global _LAST_SELF_CHECK
+    now = time.time()
+    if not force and _LAST_SELF_CHECK["report"] is not None \
+            and now - float(_LAST_SELF_CHECK["at"]) < _SELFCHECK_TTL_SEC:
+        return _LAST_SELF_CHECK
+    cfg = load_profiles(force=True)
+    try:
+        get_runtimes(force_reload=True)
+    except Exception:
+        pass
+    from ..strategies import OWNER_STRATEGY_IDS
+    specs: Dict[str, SymbolSpec] = {}
+    for m in ("US100", "XAUUSD", "USDJPY", "BTCUSD", "EURUSD"):
+        for rt in enabled_runtimes():
+            try:
+                specs[m] = rt.spec_for(m)
+                break
+            except Exception:
+                continue
+    state_dir = str(cfg.get("state_dir") or "/var/lib/forexmind/state")
+    try:
+        report = _run(cfg, sorted(OWNER_STRATEGY_IDS), specs, state_dir)
+        ok = bool(report.ok)
+        errors = [f"{c.name}: {c.detail}" for c in report.errors]
+        warnings = [f"{c.name}: {c.detail}" for c in report.warnings]
+    except Exception as exc:
+        ok, errors, warnings = False, [f"self_check crashed: {exc}"], []
+    _LAST_SELF_CHECK = {"at": now, "ok": ok, "report": {"ok": ok, "errors": errors,
+                                                        "warnings": warnings}}
+    log.info("[accounts] self-check: ok=%s errors=%s warnings=%s", ok, errors, warnings)
+    return _LAST_SELF_CHECK
+
+
+def self_check_status() -> Dict[str, Any]:
+    if _LAST_SELF_CHECK["report"] is None:
+        return {"ok": None, "errors": ["self-check has not run yet"], "warnings": []}
+    return dict(_LAST_SELF_CHECK["report"])
+
+
+# ---------------------------------------------------------------------------
+# placement path (package strategies route HERE, never through legacy sizing)
+# ---------------------------------------------------------------------------
+def package_dispatch(signal: dict, user_id: str, store: Any) -> Optional[bool]:
+    """Route a signal through its account's risk engine.
+
+    Returns True when the signal was fully handled (placed or honestly
+    skipped), None when the strategy is not a package strategy (caller falls
+    through to the legacy path)."""
+    sid = str(signal.get("strategy_id") or "")
+    if sid not in PACKAGE_STRATEGY_RULES:
+        return None
+    market = str(signal.get("market") or "").upper()
+    rt = account_for_strategy(sid)
+    if rt is None:
+        # package strategy owned by a DISABLED account (e.g. PROP_PASS_AQUA)
+        store.update("signals", signal["id"], {
+            "execution_status": "SKIPPED_ACCOUNT_DISABLED",
+            "mt5_note": "No ENABLED account profile owns this strategy "
+                        "(account_profiles.yaml)"})
+        _skip_notify(signal, "account disabled", "no enabled account profile owns this strategy")
+        return True
+
+    mode = rt.mode
+    if mode not in ("live", "record_only"):
+        store.update("signals", signal["id"], {
+            "execution_status": "SKIPPED_ACCOUNT_MODE",
+            "mt5_note": f"invalid execution_mode {mode!r}"})
+        return True
+    if mode == "record_only":
+        store.update("signals", signal["id"], {
+            "execution_status": "SKIPPED_RECORD_ONLY",
+            "mt5_note": f"Account {rt.name} is in record_only - signal recorded, "
+                        "no order sent (startup self-check gate)"})
+        log.info("[%s] %s %s recorded (record_only)", rt.name, sid, market)
+        return True
+
+    # live: the self-check gate is fail-closed
+    sc = run_self_check()
+    if not sc.get("ok"):
+        store.update("signals", signal["id"], {
+            "execution_status": "SKIPPED_SELF_CHECK_FAILED",
+            "mt5_note": f"startup self-check errors: {sc.get('errors')}"})
+        _skip_notify(signal, "self-check failed", "; ".join(sc.get("errors") or []))
+        return True
+
+    acct_row = rt.resolve_broker_account()
+    if acct_row is None:
+        store.update("signals", signal["id"], {
+            "execution_status": "SKIPPED_NO_BROKER_ACCOUNT",
+            "mt5_note": f"No active {rt.acct.get('broker')} trading account row "
+                        "is provisioned for this profile"})
+        _skip_notify(signal, "broker account missing",
+                     f"provision the {rt.acct.get('broker')} login, then set "
+                     f"accounts.{rt.name} execution_mode in account_profiles.yaml")
+        return True
+
+    # ---- engine decision (the ONLY sizing authority) ----
+    now = datetime.now(timezone.utc)
+    snap = rt.account_snapshot()
+    if snap is None:
+        store.update("signals", signal["id"], {
+            "execution_status": "SKIPPED_BRIDGE_UNAVAILABLE",
+            "mt5_note": "bridge /account unavailable - fail-closed"})
+        _skip_notify(signal, "bridge unavailable", "no live balance/equity snapshot")
+        return True
+    balance, equity = snap["balance"], snap["equity"]
+    try:
+        rt.engine.on_tick_or_bar(now, balance, equity)
+    except Exception as exc:
+        log.warning("[%s] on_tick_or_bar failed: %s", rt.name, exc)
+    lil_rows, prop_rows = rt.open_order_risk()
+    try:
+        spec = rt.spec_for(market)
+    except Exception as exc:
+        store.update("signals", signal["id"], {
+            "execution_status": "SKIPPED_NO_SYMBOL_SPEC",
+            "mt5_note": f"no broker spec for {market}: {exc}"})
+        _skip_notify(signal, "symbol spec missing", str(exc))
+        return True
+
+    entry = float(signal.get("entry") or 0)
+    sl = float(signal.get("sl") or 0)
+    meta = signal.get("metadata") or {}
+    order_type = str(meta.get("order_type") or package_rule(sid).get("order_type") or "MARKET").upper()
+    px = entry if order_type == "LIMIT" else _entry_for_market(signal, market)
+    if not px or not sl:
+        store.update("signals", signal["id"], {
+            "execution_status": "SKIPPED_BAD_LEVELS",
+            "mt5_note": f"entry={entry} sl={sl} unusable for {order_type}"})
+        _skip_notify(signal, "bad levels", f"entry={entry} sl={sl}")
+        return True
+
+    if rt.kind == "lilfish":
+        state = rt.engine.build_account_state(
+            balance=balance, equity=equity, open_orders=tuple(lil_rows),
+            trades_today_by_symbol=rt.trades_today_by_symbol())
+        decision = rt.engine.evaluate_entry(state, market, sid, px, sl,
+                                            str(signal.get("direction")), spec)
+    else:
+        decision = rt.engine.evaluate_entry(
+            balance, equity, tuple(prop_rows), market, sid, px, sl,
+            str(signal.get("direction")), spec,
+            trades_today_by_symbol=rt.trades_today_by_symbol())
+    if not getattr(decision, "allow", False):
+        reason = str(getattr(decision, "reason", "engine_denied")).upper()
+        store.update("signals", signal["id"], {
+            "execution_status": f"SKIPPED_RISK_{reason}",
+            "risk_usd_at_signal": float(getattr(decision, "risk_usd", 0) or 0),
+            "mt5_note": f"{rt.name} risk engine denied: {getattr(decision, 'reason', '')}"})
+        _skip_notify(signal, f"risk engine: {getattr(decision, 'reason', '')}",
+                     f"{rt.name} engine decision: {getattr(decision, 'reason', '')}")
+        return True
+
+    lots = float(decision.lots)
+    eff_sl = float(decision.adjusted_sl or sl)
+
+    # ---- place via the bridge ----
+    magic = int(acct_row.get("magic") or 20260914)
+    sig_id = str(signal.get("id") or "")
+    tps = [float(t) for t in (signal.get("tps") or []) if t]
+    broker_tp = 0.0 if sid in NO_BROKER_TP else (tps[0] if tps else 0.0)
+    if order_type == "LIMIT":
+        limit_price = float(meta.get("limit_price") or entry)
+        expires = str(meta.get("limit_expires_utc") or "")
+        res = bridge_post("/pending", {
+            "signal_id": sig_id, "symbol": market,
+            "direction": signal.get("direction"), "lots": lots,
+            "limit_price": limit_price, "sl": eff_sl, "tp": broker_tp,
+            "magic": magic}, timeout=15) or {}
+    else:
+        res = bridge_post("/execute", {
+            "signal_id": sig_id, "symbol": market,
+            "direction": signal.get("direction"), "lots": lots,
+            "sl": eff_sl, "tp": broker_tp, "magic": magic}, timeout=15) or {}
+    if not res.get("ok"):
+        note = res.get("error") or res.get("detail") or "bridge rejected"
+        store.update("signals", signal["id"], {
+            "execution_status": "EXEC_FAILED",
+            "mt5_note": f"{rt.name} placement failed: {note}"})
+        _skip_notify(signal, "placement failed", str(note))
+        return True
+
+    ticket = str(res.get("ticket") or res.get("order_ticket") or "")
+    fill = float(res.get("price") or (limit_price if order_type == "LIMIT" else px) or 0)
+    trade = _managed_trade(rt, signal, sid, market, order_type, ticket,
+                           fill, eff_sl, lots, decision, tps, now)
+    if ticket:
+        rt.tm.register_trade(trade)
+        if order_type == "MARKET":
+            rt.tm.on_order_filled(ticket, fill, lots, now)
+    store.update("signals", signal["id"], {
+        "execution_status": "PENDING_MANAGED" if order_type == "LIMIT" else "EXECUTED_MANAGED",
+        "account_profile": rt.name,
+        "risk_usd_at_signal": float(getattr(decision, "effective_risk_usd", 0) or 0),
+        "size_multiplier": lots,
+        "ticket": ticket,
+        "managed": True,
+        "mt5_note": f"{rt.name} engine: {getattr(decision, 'effective_risk_usd', 0):.2f} USD risk, "
+                    f"{lots} lots, SL {eff_sl} (engine-sized)"})
+    try:
+        from ..notifications.fmt import ctx_line
+        from ..notifications.service import notify
+        notify(user_id, "ENTRY", f"{rt.name}: {market} {signal.get('direction')} "
+               f"{'LIMIT placed' if order_type == 'LIMIT' else 'EXECUTED'}",
+               f"{ctx_line(signal)}\n{rt.name} risk engine: "
+               f"{getattr(decision, 'effective_risk_usd', 0):,.2f} USD risk, {lots} lots, "
+               f"SL {eff_sl}.", signal_id=sig_id)
+    except Exception:
+        pass
+    log.info("[%s] placed %s %s %s lots=%s sl=%s ticket=%s",
+             rt.name, order_type, market, signal.get("direction"), lots, eff_sl, ticket)
+    return True
+
+
+def _entry_for_market(signal: dict, market: str) -> float:
+    """Market orders execute at the live price - re-anchor to the quote."""
+    try:
+        q = bridge_get(f"/quote?market={market}", timeout=6) or {}
+        bid, ask = float(q.get("bid") or 0), float(q.get("ask") or 0)
+        if bid > 0 and ask > 0:
+            return ask if str(signal.get("direction")) == "BUY" else bid
+    except Exception:
+        pass
+    return float(signal.get("entry") or 0)
+
+
+def _managed_trade(rt: AccountRuntime, signal: dict, sid: str, market: str,
+                   order_type: str, ticket: str, fill: float, sl: float,
+                   lots: float, decision: Any, tps: List[float],
+                   now: datetime) -> ManagedTrade:
+    rule = package_rule(sid)
+    meta = signal.get("metadata") or {}
+    initial_risk_px = abs(fill - sl)
+    legs: List[Dict[str, Any]] = []
+    for spec in PARTIAL_GROUPS.get(sid, []):
+        idx = int(spec["leg"])
+        if idx >= len(tps):
+            break
+        leg = {"name": spec["name"], "price": tps[idx],
+               "fraction": float(spec["fraction"]), "done": False}
+        if spec.get("move_be"):
+            leg["move_be"] = True
+            leg["be_lock_r"] = float(spec.get("be_lock_r") or 0.0)
+        legs.append(leg)
+    be_tr = rule.get("be_trigger_r")
+    flat = meta.get("flat_time_utc")
+    return ManagedTrade(
+        signal_id=str(signal.get("id") or ""),
+        account_id=rt.name,
+        strategy_id=sid,
+        symbol=market.upper(),
+        direction=str(signal.get("direction") or "BUY").upper(),
+        order_type=order_type,
+        ticket=ticket,
+        status="PENDING" if order_type == "LIMIT" else "OPEN",
+        entry_price=fill,
+        sl=sl,
+        initial_risk_px=initial_risk_px,
+        lots_initial=lots,
+        lots_remaining=lots,
+        created_at_utc=now.isoformat(),
+        filled_at_utc=(now.isoformat() if order_type == "MARKET" else None),
+        limit_expires_utc=(meta.get("limit_expires_utc") if order_type == "LIMIT" else None),
+        cancel_if_sl_touched=bool(rule.get("cancel_if_sl_touched")),
+        be_trigger_r=(float(be_tr) if be_tr is not None else None),
+        be_lock_r=float(rule.get("be_lock_r") or 0.0),
+        partial_tps=legs,
+        flat_time_utc=(str(flat) if flat else None),
+        max_hold_hours=(float(rule["max_hold_hours"])
+                        if rule.get("max_hold_hours") is not None else None),
+        max_hold_trading_days=(int(rule["max_hold_trading_days"])
+                               if rule.get("max_hold_trading_days") is not None else None),
+        friday_flat_utc_hour=(int(rule["friday_flat_utc_hour"])
+                              if rule.get("friday_flat_utc_hour") is not None else None),
+        rsi2_signal_exit=bool(rule.get("rsi2_signal_exit")),
+        min_hold_seconds=rt.min_hold_seconds(),
+    )
+
+
+def _skip_notify(signal: dict, why: str, detail: str) -> None:
+    """Standing hardening: EVERY skip reaches the owner (EXECUTION_SKIPPED)."""
+    try:
+        from ..notifications.fmt import ctx_line
+        from ..notifications.service import notify
+        notify(settings.owner_user_id, "EXECUTION_SKIPPED",
+               f"⚠️ NOT EXECUTED - {signal.get('market')} {signal.get('direction')}",
+               f"{ctx_line(signal)}\n{why}: {detail}",
+               signal_id=str(signal.get("id") or ""))
+    except Exception:
+        pass
+
+
+# ---------------------------------------------------------------------------
+# the 5-15s tick (engine resets + floating guard + trade-manager step + closes)
+# ---------------------------------------------------------------------------
+_RSI2_CACHE: Dict[str, Tuple[float, bool]] = {}
+
+
+def _rsi2_exit_symbols() -> Dict[str, bool]:
+    """R3-RSI2 signal exit: latest D1 close > SMA5 on the strategy's markets."""
+    out: Dict[str, bool] = {}
+    rule = package_rule(RSI2_EXIT_STRATEGY)
+    for market in rule.get("markets") or []:
+        now = time.time()
+        cached = _RSI2_CACHE.get(market)
+        if cached and now - cached[0] < 600:
+            out[market] = bool(cached[1])
+            continue
+        val = False
+        try:
+            from ..market_data.provider import get_provider
+            df = get_provider().get_candles(market, "1D", limit=30)
+            if df is not None and len(df) >= 6:
+                sma5 = df["close"].rolling(5).mean()
+                val = bool(float(df["close"].iloc[-1]) > float(sma5.iloc[-1]))
+        except Exception:
+            val = False
+        _RSI2_CACHE[market] = (now, val)
+        out[market] = val
+    return out
+
+
+def accounts_tick() -> Dict[str, Any]:
+    """One management pass over every enabled account (call every 5-15s)."""
+    cfg = load_profiles()          # cheap mtime check; reloads engines on change
+    out: Dict[str, Any] = {"accounts": {}}
+    now = datetime.now(timezone.utc)
+    for rt in enabled_runtimes():
+        info: Dict[str, Any] = {"account": rt.name, "mode": rt.mode, "actions": []}
+        try:
+            if rt.mode != "live":
+                out["accounts"][rt.name] = info
+                continue
+            snap = rt.account_snapshot()
+            if snap is None:
+                info["error"] = "bridge /account unavailable"
+                out["accounts"][rt.name] = info
+                continue
+            balance, equity = snap["balance"], snap["equity"]
+            # 1) daily reset / trailing floor update (00:00 UTC Aqua, 17:00 NY BG)
+            try:
+                crossed = rt.engine.on_tick_or_bar(now, balance, equity)
+                if crossed:
+                    info["actions"].append("daily_reset")
+                    reconcile_strategy_docs()
+            except Exception as exc:
+                info["error"] = f"on_tick_or_bar: {type(exc).__name__}: {exc}"
+            lil_rows, prop_rows = rt.open_order_risk()
+            # 2) live floating guard - flatten immediately on EMERGENCY_FLATTEN
+            try:
+                action, reason, fl = rt.floating_guard(balance, equity, lil_rows, prop_rows)
+                info["floating_loss"] = round(fl, 2)
+                if action == "EMERGENCY_FLATTEN":
+                    info["actions"].append(f"EMERGENCY_FLATTEN:{reason}")
+                    info["actions"].extend(rt.flatten_all(reason, now))
+                elif action == "BLOCK_NEW":
+                    info["actions"].append(f"BLOCK_NEW:{reason}")
+            except Exception as exc:
+                info["error"] = f"floating_guard: {type(exc).__name__}: {exc}"
+            # 3) trade-manager step (limits, partials, BE, time exits)
+            quotes: Dict[str, Quote] = {}
+            symbols = {t.symbol.upper() for t in rt.tm.trades.values()
+                       if t.status in ("PENDING", "OPEN")}
+            symbols.update(rt.markets)
+            for m in symbols:
+                try:
+                    q = bridge_get(f"/quote?market={m}", timeout=6) or {}
+                    bid, ask = float(q.get("bid") or 0), float(q.get("ask") or 0)
+                    if bid > 0 and ask > 0:
+                        quotes[m] = Quote(bid=bid, ask=ask)
+                except Exception:
+                    pass
+            try:
+                info["actions"].extend(rt.tm.step(now, quotes, _rsi2_exit_symbols()))
+            except Exception as exc:
+                info["error"] = f"tm.step: {type(exc).__name__}: {exc}"
+            # 4) closed trades -> engine (exactly once each)
+            try:
+                closes = rt.report_closed_trades(now)
+                if closes:
+                    info["actions"].extend([f"closed:{c}" for c in closes])
+            except Exception as exc:
+                info["error"] = f"close_report: {type(exc).__name__}: {exc}"
+            info["floor"] = _floor_snapshot(rt)
+        except Exception as exc:
+            info["error"] = f"{type(exc).__name__}: {exc}"
+        out["accounts"][rt.name] = info
+    return out
+
+
+def _floor_snapshot(rt: AccountRuntime) -> Optional[float]:
+    try:
+        if rt.kind == "lilfish":
+            return round(float(rt.engine.current_floor), 2)
+        return round(float(rt.engine.current_floors()[0]), 2)
+    except Exception:
+        return None
+
+
+# ---------------------------------------------------------------------------
+# boot
+# ---------------------------------------------------------------------------
+def startup() -> Dict[str, Any]:
+    """Boot hook: load config, build engines, run the self-check once."""
+    cfg = load_profiles(force=True)
+    get_runtimes(force_reload=True)
+    report = run_self_check(force=True)
+    return {"accounts": {n: {"kind": r.kind, "mode": r.mode, "enabled": r.enabled,
+                             "strategies": r.active_strategy_ids()}
+                         for n, r in get_runtimes().items()},
+            "self_check": report}
